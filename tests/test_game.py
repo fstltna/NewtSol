@@ -169,7 +169,15 @@ print('saving and packages right')
 n = Newton(); info = next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1])
 n.ip.send(info, 'DoInfoHelp', []); n.click('Next', n.slips[0]); n.click('OK', n.slips[0]); assert not n.slips
 n.ip.send(info, 'DoInfoAbout', []); n.click('OK', n.slips[0]); assert not n.slips
-n.click('Games'); n.click('More', n.slips[0]); n.click('Cancel', n.slips[0])
+n.click('Games')
+try: n.kid(n.slips[0], 'More')
+except AssertionError: pass
+else: raise AssertionError('More shows with one page of games')
+n.click('Cancel', n.slips[0])
+# with nine more games there is a second page
+reg = n.globals.setdefault(sym('NewtSolGames:fstltna'), F())
+for i in range(9): reg[sym('extra%d' % i)] = Frame({**n.ip.get(n.v('gGame'), P), sym('id'): sym('extra%d' % i), sym('name'): 'Extra %d' % i})
+n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][sym('name')] == 'Extra 5', n.v('gGame')[P][sym('name')]
 
 if SHOTS:
     os.makedirs(SHOTS, exist_ok=True)

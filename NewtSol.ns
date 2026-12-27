@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.0.1");
+DefConst('kSlVersion, "1.0.2");
 
 // The kind of game frame this version understands.
 DefConst('kSlApi, 1);
@@ -179,6 +179,7 @@ DefConst('kSlListSlip, {
     begin
         slBase.gListSlip := nil;
         slBase.gRowViews := nil;
+        slBase.gListMore := nil;
         inherited:?viewQuitScript();
     end,
     stepChildren: [
@@ -202,6 +203,7 @@ DefConst('kSlListSlip, {
          buttonClickScript: func() slBase:CloseSlips()},
         {_proto: protoTextButton, text: "More",
          viewBounds: {left: 66, top: 246, right: 116, bottom: 260},
+         viewSetupDoneScript: func() slBase.gListMore := self,
          buttonClickScript: func() slBase:ListPage()}
     ]
 });
@@ -1812,6 +1814,7 @@ DefConst('kSlBase, {
         slip.slBase := self;
         slip:Open();
         self.gListSlip := slip;
+        if Length(:AllGames()) <= kSlRows then self.gListMore:Hide();
         nil;
     end,
 

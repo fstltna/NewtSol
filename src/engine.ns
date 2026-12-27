@@ -1084,6 +1084,7 @@ DefConst('kSlBase, {
         slip.slBase := self;
         slip:Open();
         self.gListSlip := slip;
+        if Length(:AllGames()) <= kSlRows then self.gListMore:Hide();
         nil;
     end,
 
