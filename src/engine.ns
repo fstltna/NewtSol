@@ -1,0 +1,1201 @@
+// ---------------------------------------------------------------------
+//  Base (application) view: the engine.  It deals, draws, takes taps and
+//  drags, undoes, saves and keeps the statistics.  What a card may do is
+//  asked of the game, gGame, made from the game's frame:
+//
+//    {_proto: the game's frame, _parent: kSlRules, table: this view, opt}
+//
+//  gS is the game being played.  It is saved, so it holds nothing that
+//  belongs to a package:
+//    id, opt    which game, and the number of its option
+//    deck       the order the cards were dealt in, for dealing them again
+//    piles      an array of cards for each pile, the top card last
+//    score, moves, numbers (eight for the game's own use), over
+//    undo       what was done, see Note
+//
+//  A card is suit * 13 + rank - 1, plus 64 when it is face up.
+//  Suits: 0 clubs, 1 diamonds, 2 spades, 3 hearts; the odd ones are red.
+//
+//  gPiles has a frame for each pile: what the game gave for it, plus where
+//  it is (px, py) and how far apart its cards are (nd face-down cards dn
+//  apart, then face-up ones un apart).
+// ---------------------------------------------------------------------
+
+DefConst('kSlBase, {
+    viewClass: clView,
+    viewFlags: vApplication + vVisible + vClickable,
+    viewFormat: vfFillWhite + vfFrameBlack + vfPen(2),
+    viewJustify: 0,
+    viewBounds: {left: 0, top: 0, right: 240, bottom: 320},
+    ReorientToScreen: ROM_DefRotateFunc,
+
+    stepChildren: [kSlStatusView, kSlBoardView, kSlMessageView, kSlInfoButton,
+                   kSlBtn0, kSlBtn1, kSlBtn2, kSlBtn3, kSlBtn4, kSlCloseBox],
+
+    // ---------------- view lifecycle ----------------
+
+    viewSetupFormScript: func()
+    begin
+        local b := GetAppParams();
+        self.slBase := self;
+        self.views := Clone({});
+        self.gSel := nil;
+        self.gHint := nil;
+        self.gMessage := "";
+        self.gBusy := nil;
+        self.viewBounds := RelBounds(b.appAreaLeft, b.appAreaTop,
+                                     b.appAreaWidth, b.appAreaHeight);
+        if not self.gStates then :LoadPrefs();
+        :OpenGame(self.gCurrent);
+    end,
+
+    // Changing child views while the app is still opening makes the Newton
+    // skip its first full drawing, so that waits until just afterwards.
+    viewSetupDoneScript: func()
+    begin
+        AddDelayedSend(self, 'FirstPaint, [], 50);
+        nil;
+    end,
+
+    FirstPaint: func()
+    begin
+        if not self.views or not self.views.status then return nil;
+        :UpdateUI();
+        :Dirty();
+    end,
+
+    // paint the background and frame ourselves, so nothing behind shows
+    viewDrawScript: func()
+    begin
+        local b := :LocalBox();
+        :DrawShape(MakeRect(b.left, b.top, b.right, b.bottom), kSlFrameStyle);
+    end,
+
+    viewQuitScript: func()
+    begin
+        :CloseSlips();
+        :SavePrefs();
+        self.gGame := nil;                  // it may belong to another package
+        self.gPiles := nil;
+        self.gTargets := nil;
+        self.views := nil;
+    end,
+
+    Layout: func()
+    begin
+        local vb := self.viewBounds;
+        local w := vb.right - vb.left;
+        local h := vb.bottom - vb.top;
+        local btnTop := h - 23;
+        local btns := Array(5, nil);
+        local step := Min((w - 56) div 5, 62);
+        local left := (w - step * 5) div 2 + 2;
+        for i := 0 to 4 do btns[i] := RelBounds(left + i * step, btnTop + 1, step - 6, 14);
+        return {btnTop: btnTop, btns: btns,
+                status: RelBounds(4, 4, w - 8, 15),
+                board: RelBounds(4, 20, w - 8, btnTop - 38),
+                message: RelBounds(4, btnTop - 16, w - 8, 13)};
+    end,
+
+    // ---------------- the games there are ----------------
+
+    // the built-in ones, then those of installed packages
+    AllGames: func()
+    begin
+        local all := Array(0, nil);
+        local more := GetGlobals().(kSlRegistry);
+        foreach g in kSlBuiltIn do AddArraySlot(all, g);
+        if more then
+            foreach g in more do
+                if g.api and g.api <= kSlApi and not :Among(all, g.id) then AddArraySlot(all, g);
+        return all;
+    end,
+
+    Among: func(list, id)
+    begin
+        foreach g in list do if g.id = id then return g;
+        return nil;
+    end,
+
+    // Sent by a game package when it is installed.  Nothing to do: the list
+    // of games is put together each time it's shown.
+    GameAdded: func(id) nil,
+
+    // Sent by a game package just before it goes away.  Let go of everything
+    // that belongs to it.  Its saved game stays, for when it comes back.
+    GameGone: func(id)
+    begin
+        if not self.views or not self.gGame then return nil;
+        :CloseSlips();
+        self.gPopup := nil;
+        if self.gS.id = id then
+        begin
+            :OpenGame('klondike);
+            :UpdateUI();
+            if self.views.board then self.views.board:Dirty();
+        end;
+        nil;
+    end,
+
+    // ---------------- starting and changing games ----------------
+
+    // turn to a game, going on where it was left or dealing a new one
+    OpenGame: func(id)
+    begin
+        local all := :AllGames();
+        local g := :Among(all, id);
+        local s;
+        if not g then g := all[0];
+        s := self.gStates.(g.id);
+        self.gSel := nil;
+        self.gHint := nil;
+        self.gMessage := "";
+        if s and :SetTable(g, s) then return nil;
+        :Deal(g, 0, nil);
+    end,
+
+    // put game g on the table with the cards as they are in s; nil if they
+    // don't belong together (a saved game from another version, say)
+    SetTable: func(g, s)
+    begin
+        local list;
+        self.gGame := {_proto: g, _parent: kSlRules, table: self, opt: s.opt};
+        self.gS := s;
+        self.gCurrent := s.id;
+        list := self.gGame:Piles();
+        if Length(list) <> Length(s.piles) then return nil;
+        self.gPiles := Array(0, nil);
+        self.gTargets := Array(0, nil);
+        self.gLayered := nil;
+        for i := 0 to Length(list) - 1 do
+        begin
+            AddArraySlot(self.gPiles, Clone(list[i]));
+            if list[i].build or list[i].empty then AddArraySlot(self.gTargets, i);
+            if list[i].covers then self.gLayered := true;
+        end;
+        :Place();
+        return true;
+    end,
+
+    // shuffle and deal game g; or deal these cards again
+    Deal: func(g, option, deck)
+    begin
+        local id := EnsureInternal(g.id);
+        local s, j, c, n, list, up, q, game;
+        if not deck then
+        begin
+            deck := Array(52 * :Either(g.decks, 1), 0);
+            for i := 0 to Length(deck) - 1 do deck[i] := i mod 52;
+            for i := Length(deck) - 1 to 1 by -1 do
+            begin
+                j := Random(0, i);
+                c := deck[i];
+                deck[i] := deck[j];
+                deck[j] := c;
+            end;
+        end;
+        s := {id: id, opt: option, deck: deck, piles: Array(0, nil), score: 0, moves: 0,
+              numbers: Array(8, 0), over: nil, undo: Array(0, 0)};
+        // the game's own word on its piles, before there are any cards
+        game := {_proto: g, _parent: kSlRules, table: self, opt: option};
+        list := game:Piles();
+        c := 0;
+        foreach p in list do
+        begin
+            q := Array(0, 0);
+            AddArraySlot(s.piles, q);
+            if p.deal and p.deal <> 'rest then
+            begin
+                n := p.deal;
+                up := :Either(p.up, n);
+                for i := 1 to n do
+                begin
+                    if i > n - up then AddArraySlot(q, deck[c] + 64) else AddArraySlot(q, deck[c]);
+                    c := c + 1;
+                end;
+            end;
+        end;
+        for i := 0 to Length(list) - 1 do
+            if list[i].deal = 'rest then
+                while c < Length(deck) do
+                begin
+                    if list[i].up = 0 then AddArraySlot(s.piles[i], deck[c]) else AddArraySlot(s.piles[i], deck[c] + 64);
+                    c := c + 1;
+                end;
+        self.gStates.(id) := s;
+        self.gSel := nil;
+        self.gHint := nil;
+        self.gMessage := "";
+        :SetTable(g, s);
+        nil;
+    end,
+
+    // the player asked for a new deal
+    NewDeal: func(option, again)
+    begin
+        local deck := nil;
+        if again then deck := self.gS.deck;
+        :EndGame();
+        :Deal(self.gGame._proto, option, deck);
+        :SavePrefs();
+        :UpdateUI();
+        self.views.board:Dirty();
+    end,
+
+    Either: func(v, otherwise)
+    begin
+        if v then return v;
+        return otherwise;
+    end,
+
+    // ---------------- statistics ----------------
+
+    // {played, won, row: won in a row, best}
+    Stats: func(id)
+    begin
+        if not self.gStats.(id) then
+            self.gStats.(EnsureInternal(id)) := {played: 0, won: 0, row: 0, best: nil};
+        return self.gStats.(id);
+    end,
+
+    // count the game on the table, unless it was counted when it was won or
+    // no card has been moved
+    EndGame: func()
+    begin
+        local s := self.gS;
+        local t, r, how;
+        if s.over or s.moves = 0 then return nil;
+        s.over := true;
+        t := :Stats(s.id);
+        t.played := t.played + 1;
+        if self.gGame:Won() then
+        begin
+            t.won := t.won + 1;
+            t.row := t.row + 1;
+        end
+        else t.row := 0;
+        how := self.gGame.best;
+        r := self.gGame:Result();
+        if how then
+            if not t.best or (how = 'high and r > t.best) or (how = 'low and r < t.best) then t.best := r;
+        nil;
+    end,
+
+    StatsText: func(g)
+    begin
+        local t := self.gStats.(g.id);
+        local s := self.gStates.(g.id);
+        local x := "Not played yet";
+        if t then
+        begin
+            x := "Won" && t.won && "of" && t.played;
+            if g.best and t.best then x := x & ", best result" && t.best;
+        end;
+        if s and s.moves > 0 and not s.over then x := x & ". Game waiting";
+        return x;
+    end,
+
+    // ---------------- what games can ask and do ----------------
+    //  Only through these: that is what makes undo, saving and drawing work
+    //  for every game.
+
+    Count: func() Length(self.gPiles),
+    Pile: func(p) self.gPiles[p],
+    Size: func(p) Length(self.gS.piles[p]),
+    DeckSize: func() Length(self.gS.deck),
+    Card: func(p, i) self.gS.piles[p][i],
+    IsUp: func(p, i) self.gS.piles[p][i] >= 64,
+    Score: func() self.gS.score,
+    Moves: func() self.gS.moves,
+    Number: func(k) self.gS.numbers[k],
+
+    Rank: func(c) (c mod 64) mod 13 + 1,
+    Suit: func(c) (c mod 64) div 13,
+    IsRed: func(c) ((c mod 64) div 13) mod 2 = 1,
+
+    // the first pile of a kind
+    Find: func(kind)
+    begin
+        for p := 0 to Length(self.gPiles) - 1 do
+            if self.gPiles[p].kind = kind then return p;
+        return nil;
+    end,
+
+    // does another pile lie on this one?
+    Covered: func(p)
+    begin
+        local on := self.gPiles[p].covers;
+        if on then foreach q in on do if Length(self.gS.piles[q]) > 0 then return true;
+        return nil;
+    end,
+
+    // does card c go onto card t?
+    //   'alt      one lower, the other color     'suit  one lower, same suit
+    //   'down     one lower, any suit            'up    one higher, same suit
+    //   'near     one higher or lower            'nearWrap  also king and ace
+    Fits: func(c, t, build)
+    begin
+        local d := (c mod 64) mod 13 - (t mod 64) mod 13;
+        local a := (c mod 64) div 13;
+        local b := (t mod 64) div 13;
+        if build = 'alt then return d = -1 and (a + b) mod 2 = 1;
+        if build = 'up then return d = 1 and a = b;
+        if build = 'near then return Abs(d) = 1;
+        if build = 'nearWrap then return Abs(d) = 1 or Abs(d) = 12;
+        if build = 'suit then return d = -1 and a = b;
+        if build = 'down then return d = -1;
+        return nil;
+    end,
+
+    // may card c go to an empty place?  what: 'any, a rank, or nil for none
+    FitsEmpty: func(c, what)
+    begin
+        if not what then return nil;
+        if what = 'any then return true;
+        return (c mod 64) mod 13 + 1 = what;
+    end,
+
+    // are the cards from i up all face up and built the way this pile is?
+    IsRun: func(p, i)
+    begin
+        local cards := self.gS.piles[p];
+        local build := self.gPiles[p].build;
+        if cards[i] < 64 then return nil;
+        for k := i + 1 to Length(cards) - 1 do
+            if not :Fits(cards[k], cards[k - 1], build) then return nil;
+        return true;
+    end,
+
+    // move the top n cards.  turn: turn them over as a packet, so the top
+    // card ends up at the bottom and faces change
+    Move: func(from, dest, n, turn)
+    begin
+        local t := 0;
+        if n < 1 then return nil;
+        if turn then t := 1;
+        :Shift(from, dest, n, turn);
+        :Note(1 + from * 8 + dest * 512 + n * 32768 + t * 8388608);
+        nil;
+    end,
+
+    // turn over the top card
+    Flip: func(p)
+    begin
+        :TurnTop(p);
+        :Note(2 + p * 8);
+        nil;
+    end,
+
+    // the score never goes below 0
+    AddScore: func(d)
+    begin
+        local s := self.gS;
+        d := Max(d, -s.score);
+        if d = 0 then return nil;
+        s.score := s.score + d;
+        :Note(3 + (d + 100000) * 8);
+        nil;
+    end,
+
+    SetNumber: func(k, v)
+    begin
+        local d := v - self.gS.numbers[k];
+        if d = 0 then return nil;
+        self.gS.numbers[k] := v;
+        :Note(4 + k * 8 + (d + 100000) * 64);
+        nil;
+    end,
+
+    // ---------------- doing and undoing ----------------
+
+    // Each thing done is kept as one whole number: 1 move, 2 flip, 3 score,
+    // 4 number, with the details packed above that.  A 0 starts each step.
+    Note: func(n)
+    begin
+        AddArraySlot(self.gS.undo, n);
+        nil;
+    end,
+
+    Shift: func(from, dest, n, turn)
+    begin
+        local a := self.gS.piles[from];
+        local b := self.gS.piles[dest];
+        local at := Length(a) - n;
+        local c;
+        if turn then
+            for i := Length(a) - 1 to at by -1 do
+            begin
+                c := a[i];
+                if c < 64 then AddArraySlot(b, c + 64) else AddArraySlot(b, c - 64);
+            end
+        else
+            for i := at to Length(a) - 1 do AddArraySlot(b, a[i]);
+        SetLength(a, at);
+        self.gPiles[from].changed := true;
+        self.gPiles[dest].changed := true;
+        nil;
+    end,
+
+    TurnTop: func(p)
+    begin
+        local a := self.gS.piles[p];
+        local i := Length(a) - 1;
+        if a[i] < 64 then a[i] := a[i] + 64 else a[i] := a[i] - 64;
+        self.gPiles[p].changed := true;
+        nil;
+    end,
+
+    BeginStep: func()
+    begin
+        local u := self.gS.undo;
+        local k := 1;
+        // forget the oldest steps of a very long game
+        if Length(u) > 2400 then
+        begin
+            k := 400;
+            while u[k] <> 0 do k := k + 1;
+            ArrayRemoveCount(u, 0, k);
+        end;
+        self.gSel := nil;
+        self.gHint := nil;
+        self.gMessage := "";
+        :Note(0);
+    end,
+
+    // after a step: turn over what came free, then see where the game stands
+    EndStep: func()
+    begin
+        local s := self.gS;
+        local n;
+        for p := 0 to Length(self.gPiles) - 1 do
+        begin
+            n := Length(s.piles[p]);
+            if n > 0 and self.gPiles[p].pick then
+                if s.piles[p][n - 1] < 64 and not :Covered(p) then
+                begin
+                    :Flip(p);
+                    self.gGame:Flipped(p);
+                end;
+        end;
+        s.moves := s.moves + 1;
+        if self.gGame:Won() then
+        begin
+            :EndGame();
+            self.gMessage := "You won!";
+            :SavePrefs();
+            // let the screen settle before the window covers it
+            AddDelayedSend(self, 'ShowWin, [s], 700);
+        end
+        else if not self.gGame:CanDeal() and not :FindMove(true) then
+            self.gMessage := "No more moves. Undo, or tap New.";
+        :Refresh();
+    end,
+
+    // one move by the player
+    MoveCards: func(from, i, dest)
+    begin
+        local n := :Size(from) - i;
+        :BeginStep();
+        :Move(from, dest, n, nil);
+        self.gGame:Moved(from, dest, n);
+        :EndStep();
+    end,
+
+    Undo: func()
+    begin
+        local s := self.gS;
+        local u := s.undo;
+        local i := Length(u) - 1;
+        local n, k;
+        if s.over then return :Say("This game is won. Tap New for another.");
+        :Unmark();
+        if i < 0 then return :Say("Nothing to undo.");
+        while u[i] <> 0 do
+        begin
+            n := u[i];
+            k := n mod 8;
+            n := n div 8;
+            if k = 1 then :Shift((n div 64) mod 64, n mod 64, (n div 4096) mod 256, n >= 1048576);
+            if k = 2 then :TurnTop(n);
+            if k = 3 then s.score := s.score - n + 100000;
+            if k = 4 then s.numbers[n mod 8] := s.numbers[n mod 8] - n div 8 + 100000;
+            i := i - 1;
+        end;
+        SetLength(u, i);
+        s.moves := s.moves - 1;
+        self.gMessage := "";
+        :Refresh();
+    end,
+
+    // send home every card that can go, as one step
+    Collect: func()
+    begin
+        local again := true;
+        local some := nil;
+        local n;
+        if self.gS.over then return nil;
+        while again do
+        begin
+            again := nil;
+            for p := 0 to Length(self.gPiles) - 1 do
+                if self.gPiles[p].kind <> 'foundation then
+                    foreach f in self.gTargets do
+                    begin
+                        n := :Size(p);
+                        if n > 0 and self.gPiles[f].kind = 'foundation then
+                            if self.gGame:CanPick(p, n - 1) and self.gGame:CanDrop(p, n - 1, f) then
+                            begin
+                                if not some then :BeginStep();
+                                some := true;
+                                again := true;
+                                :Move(p, f, 1, nil);
+                                self.gGame:Moved(p, f, 1);
+                                n := :Size(p);
+                                if n > 0 then
+                                    if not :IsUp(p, n - 1) and not :Covered(p) then
+                                    begin
+                                        :Flip(p);
+                                        self.gGame:Flipped(p);
+                                    end;
+                            end;
+                    end;
+        end;
+        if some then return :EndStep();
+        :Unmark();
+        :Say("No card can go home now.");
+    end,
+
+    // ---------------- looking for moves ----------------
+
+    // the best move as {from, i, dest, worth}, or nil; quick: any will do
+    FindMove: func(quick)
+    begin
+        local best := nil;
+        local i, w;
+        for p := 0 to Length(self.gPiles) - 1 do
+            if self.gPiles[p].pick and self.gPiles[p].kind <> 'foundation then
+            begin
+                i := :Size(p) - 1;
+                while i >= 0 and self.gGame:CanPick(p, i) do
+                begin
+                    foreach t in self.gTargets do
+                        if self.gGame:CanDrop(p, i, t) then
+                        begin
+                            w := :Worth(p, i, t);
+                            if w > 0 and (not best or w > best.worth) then
+                            begin
+                                best := {from: p, i: i, dest: t, worth: w};
+                                if quick then return best;
+                            end;
+                        end;
+                    i := i - 1;
+                end;
+            end;
+        return best;
+    end,
+
+    // how good a move looks; 0 if it changes nothing
+    Worth: func(from, i, dest)
+    begin
+        local a := self.gPiles[from];
+        local b := self.gPiles[dest];
+        local frees := i > 0 and not :IsUp(from, i - 1);
+        if b.kind = 'foundation then
+        begin
+            if frees then return 95;
+            return 90;
+        end;
+        if b.kind = 'waste then return 50 + :Size(from);
+        if b.kind = 'cell then
+        begin
+            if a.kind = 'cell then return 0;
+            return 3;
+        end;
+        if :Size(dest) = 0 then
+        begin
+            if a.kind = 'column and i = 0 then return 0;
+            if frees then return 70;
+            if a.kind = 'column then return 8;
+            if a.kind = 'cell then return 6;
+            return 55;
+        end;
+        if frees then return 80;
+        if a.kind <> 'column then return 60;
+        if i = 0 then return 40;
+        return 10;
+    end,
+
+    // where a card goes when it's tapped twice
+    BestPlace: func(from, i)
+    begin
+        local best := nil;
+        local most := 0;
+        local w, k;
+        foreach t in self.gTargets do
+            if self.gGame:CanDrop(from, i, t) and :Worth(from, i, t) > 0 then
+            begin
+                k := self.gPiles[t].kind;
+                w := 4;
+                if k = 'cell then w := 1
+                else if k = 'column then
+                begin
+                    w := 3;
+                    if :Size(t) = 0 then w := 2;
+                end;
+                if w > most then
+                begin
+                    most := w;
+                    best := t;
+                end;
+            end;
+        return best;
+    end,
+
+    CardName: func(c) kSlRankNames[:Rank(c) - 1] && "of" && kSlSuitNames[:Suit(c)],
+
+    Hint: func()
+    begin
+        local m, k, t;
+        if self.gS.over then return :Say("You won. Tap New for another game.");
+        :Unmark();
+        m := :FindMove(nil);
+        if self.gGame:CanDeal() and (not m or m.worth <= 10) then
+        begin
+            t := :Find('stock);
+            self.gHint := {from: t, i: :Size(t) - 1, dest: nil};
+            self.gPiles[t].changed := true;
+            self.gMessage := "Tap the stock.";
+            return :Refresh();
+        end;
+        if not m then return :Say("No more moves. Undo, or tap New.");
+        self.gHint := m;
+        self.gPiles[m.from].changed := true;
+        self.gPiles[m.dest].changed := true;
+        k := self.gPiles[m.dest].kind;
+        t := "to an empty column";
+        if k = 'foundation then t := "home";
+        if k = 'cell then t := "to a cell";
+        if (k = 'column or k = 'waste) and :Size(m.dest) > 0 then t := "to the" && :CardName(:Card(m.dest, :Size(m.dest) - 1));
+        self.gMessage := "Move the" && :CardName(:Card(m.from, m.i)) && t & ".";
+        :Refresh();
+    end,
+
+    // ---------------- taps and drags ----------------
+
+    Command: func(cmd, button)
+    begin
+        if not self.gS then return nil;
+        if cmd = 'games then return :ShowGames();
+        if cmd = 'newDeal then return :NewMenu(button);
+        if cmd = 'undo then return :Undo();
+        if cmd = 'hint then return :Hint();
+        if cmd = 'collect then return :Collect();
+    end,
+
+    // one entry for each option, or just "New deal"; then the same deal again
+    NewMenu: func(button)
+    begin
+        local items := Array(0, nil);
+        local gb := button:GlobalBox();
+        if self.gGame.options then
+            foreach t in self.gGame.options do AddArraySlot(items, "New:" && t)
+        else AddArraySlot(items, "New deal");
+        AddArraySlot(items, "Same deal again");
+        self.gPopup := Length(items);
+        DoPopup(items, gb.left, Max(0, gb.top - 14 * Length(items)), self);
+        nil;
+    end,
+
+    pickActionScript: func(index)
+    begin
+        local n := self.gPopup;
+        self.gPopup := nil;
+        if not n or not self.views then return nil;
+        if index = n - 1 then return :NewDeal(self.gS.opt, true);
+        :NewDeal(index, nil);
+    end,
+
+    pickCancelledScript: func() self.gPopup := nil,
+
+    BoardClick: func(v, unit)
+    begin
+        InkOff(unit);
+        if self.gBusy or not self.gGame then return nil;
+        self.gBusy := true;                 // no second tap while we're at it
+        // whatever goes wrong in a game, don't leave the board locked
+        try :Stroke(v, unit);
+        onexception |evt.ex| do
+            :Say("Something went wrong (" & CurrentException().error & "). Try Undo.");
+        self.gBusy := nil;
+    end,
+
+    // Follow the pen until it's lifted, then see whether that was a tap on
+    // one spot or a drag to another.
+    Stroke: func(v, unit)
+    begin
+        local b := v:GlobalBox();
+        local x := GetPoint(firstX, unit) - b.left;
+        local y := GetPoint(firstY, unit) - b.top;
+        local at, box, dx, dy, shown, nx, ny;
+        at := :Hit(x, y);
+        if at and at.i >= 0 and self.gGame:CanPick(at.p, at.i) then
+        begin
+            box := :CardsBox(at.p, at.i);
+            shown := nil;
+            while not StrokeDone(unit) do
+            begin
+                nx := GetPoint(lastX, unit) - b.left - x;
+                ny := GetPoint(lastY, unit) - b.top - y;
+                if Abs(nx) + Abs(ny) > 8 and (not shown or nx <> dx or ny <> dy) then
+                begin
+                    if shown then v:DrawShape(shown, kSlDragStyle);
+                    dx := nx;
+                    dy := ny;
+                    shown := MakeRoundRect(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy, 8);
+                    v:DrawShape(shown, kSlDragStyle);
+                end;
+            end;
+            if shown then v:DrawShape(shown, kSlDragStyle);
+        end;
+        nx := GetPoint(finalX, unit) - b.left;
+        ny := GetPoint(finalY, unit) - b.top;
+        if at and Abs(nx - x) + Abs(ny - y) > 8 then return :Dragged(at, :Hit(nx, ny));
+        :Tapped(at);
+    end,
+
+    Dragged: func(at, dest)
+    begin
+        :Unmark();
+        if self.gS.over or not dest or dest.p = at.p then return :Refresh();
+        if at.i < 0 or not self.gGame:CanPick(at.p, at.i) then return :Refresh();
+        if self.gGame:CanDrop(at.p, at.i, dest.p) then return :MoveCards(at.p, at.i, dest.p);
+        :Say("It doesn't fit there.");
+    end,
+
+    Tapped: func(at)
+    begin
+        local sel := self.gSel;
+        local dest;
+        :Unmark();
+        if not at then return :Refresh();
+        if self.gS.over then return :Say("You won. Tap New for another game.");
+        if self.gPiles[at.p].kind = 'stock then
+        begin
+            if not self.gGame:CanDeal() then return :Say("The stock is used up.");
+            :BeginStep();
+            self.gGame:StockTap();
+            return :EndStep();
+        end;
+        if sel and sel.p <> at.p then
+            if self.gGame:CanDrop(sel.p, sel.i, at.p) then return :MoveCards(sel.p, sel.i, at.p);
+        if at.i < 0 or not self.gGame:CanPick(at.p, at.i) then return :Refresh();
+        if self.gPiles[at.p].tap or (sel and sel.p = at.p and sel.i = at.i) then
+        begin
+            dest := :BestPlace(at.p, at.i);
+            if dest then return :MoveCards(at.p, at.i, dest);
+            return :Say("No place for the" && :CardName(:Card(at.p, at.i)) & ".");
+        end;
+        self.gSel := at;
+        self.gPiles[at.p].changed := true;
+        :Refresh();
+    end,
+
+    // take away the frames of the chosen card and the hint
+    Unmark: func()
+    begin
+        if self.gSel then self.gPiles[self.gSel.p].changed := true;
+        if self.gHint then
+        begin
+            self.gPiles[self.gHint.from].changed := true;
+            if self.gHint.dest then self.gPiles[self.gHint.dest].changed := true;
+        end;
+        self.gSel := nil;
+        self.gHint := nil;
+        self.gMessage := "";
+        nil;
+    end,
+
+    Say: func(t)
+    begin
+        self.gMessage := t;
+        :Refresh();
+    end,
+
+    // the pile and card at a spot on the board, as {p, i}; i is -1 in an
+    // empty pile
+    Hit: func(x, y)
+    begin
+        local q, n, i, wide;
+        for p := Length(self.gPiles) - 1 to 0 by -1 do
+        begin
+            q := self.gPiles[p];
+            n := :Size(p);
+            wide := self.gCw;
+            if q.fan = 'right then wide := wide + 28;
+            if x >= q.px and x < q.px + wide and y >= q.py
+               and (y < q.py + self.gCh or q.fan = 'down) and (n > 0 or q.kind <> 'peak) then
+            begin
+                i := n - 1;
+                if q.fan = 'down then
+                begin
+                    :Spread(p);
+                    while i > 0 and y < :CardY(p, i) do i := i - 1;
+                end;
+                return {p: p, i: i};
+            end;
+        end;
+        return nil;
+    end,
+
+    // ---------------- where things are ----------------
+
+    // the size of the cards, and the corner of each pile
+    Place: func()
+    begin
+        local b := :Layout().board;
+        local w := b.right - b.left;
+        local g := self.gGame;
+        local pitch := Min((w - 4) div g.cols, 52);
+        local lap := :Either(g.overlap, 0);
+        local left := (w - pitch * g.cols) div 2;
+        local low := 0;
+        self.gBoardH := b.bottom - b.top;
+        self.gBoardW := w;
+        self.gCw := Min(pitch - 2 + lap, 42);
+        // lower cards if the lowest pile would not fit otherwise
+        foreach q in self.gPiles do low := Max(low, q.y);
+        self.gCh := Min(self.gCw * 4 div 3, (4 * (self.gBoardH - 5) - 5 * low) div (4 + low));
+        foreach q in self.gPiles do
+        begin
+            q.px := left + q.x * pitch div 2 + (pitch - self.gCw) div 2;
+            q.py := 3 + q.y * (self.gCh + 5) div 4;
+        end;
+        nil;
+    end,
+
+    // how far apart the cards of a column can be
+    Spread: func(p)
+    begin
+        local q := self.gPiles[p];
+        local cards := self.gS.piles[p];
+        local n := Length(cards);
+        local nd := 0;
+        local room, ups;
+        while nd < n and cards[nd] < 64 do nd := nd + 1;
+        ups := Max(n - nd - 1, 1);
+        room := self.gBoardH - q.py - self.gCh - 3;
+        q.nd := nd;
+        q.dn := 6;
+        q.un := Min(17, (room - nd * 6) div ups);
+        if q.un < 13 then
+        begin
+            q.dn := 3;
+            q.un := Max(4, Min(13, (room - nd * 3) div ups));
+        end;
+        nil;
+    end,
+
+    CardY: func(p, i)
+    begin
+        local q := self.gPiles[p];
+        if q.fan <> 'down then return q.py;
+        if i <= q.nd then return q.py + i * q.dn;
+        return q.py + q.nd * q.dn + (i - q.nd) * q.un;
+    end,
+
+    // a pile fanned to the right shows its last three cards
+    CardX: func(p, i)
+    begin
+        local q := self.gPiles[p];
+        if q.fan <> 'right then return q.px;
+        return q.px + Max(0, i - Max(0, :Size(p) - 3)) * 14;
+    end,
+
+    // the box around card i and those on top of it
+    CardsBox: func(p, i)
+    begin
+        local last := Max(:Size(p) - 1, 0);
+        local x, y;
+        :Spread(p);
+        i := Max(i, 0);
+        x := :CardX(p, i);
+        y := :CardY(p, i);
+        return RelBounds(x, y, self.gCw, :CardY(p, last) + self.gCh - y);
+    end,
+
+    // ---------------- drawing ----------------
+
+    UpdateUI: func()
+    begin
+        local t := self.gGame:ScoreText();
+        local n := self.gS.moves;
+        if StrLen(t) > 0 then t := " -" && t;
+        t := self.gGame.name & t & " -" && n && "moves";
+        if n = 1 then t := SubStr(t, 0, StrLen(t) - 1);
+        SetValue(self.views.status, 'text, t);
+        SetValue(self.views.message, 'text, self.gMessage & "");
+        if :Find('foundation) then self.views.collect:Show()
+        else self.views.collect:Hide();
+        nil;
+    end,
+
+    // show what changed.  Piles that lie on each other are drawn all together.
+    Refresh: func()
+    begin
+        local v := self.views.board;
+        local q;
+        local any := nil;
+        for p := 0 to Length(self.gPiles) - 1 do
+        begin
+            q := self.gPiles[p];
+            if q.changed then
+            begin
+                any := true;
+                if not self.gLayered then
+                begin
+                    :ClearPile(v, q);
+                    :DrawPile(v, p);
+                end;
+            end;
+            q.changed := nil;
+        end;
+        if any and self.gLayered then v:Dirty();
+        :UpdateUI();
+        nil;
+    end,
+
+    ClearPile: func(v, q)
+    begin
+        local right := q.px + self.gCw;
+        local bottom := q.py + self.gCh;
+        if q.fan = 'right then right := right + 28;
+        if q.fan = 'down then bottom := self.gBoardH - 1;
+        v:DrawShape(MakeRect(q.px, q.py, right, bottom), kSlTableStyle);
+    end,
+
+    DrawBoard: func(v)
+    begin
+        v:DrawShape(MakeRect(0, 0, self.gBoardW, self.gBoardH), kSlTableStyle);
+        v:DrawShape(MakeRect(0, 0, self.gBoardW, self.gBoardH), kSlEdgeStyle);
+        if not self.gPiles then return nil;
+        for p := 0 to Length(self.gPiles) - 1 do
+        begin
+            self.gPiles[p].changed := nil;
+            :DrawPile(v, p);
+        end;
+    end,
+
+    DrawPile: func(v, p)
+    begin
+        local q := self.gPiles[p];
+        local cards := self.gS.piles[p];
+        local n := Length(cards);
+        local first := n - 1;
+        local x, y;
+        if n = 0 then :DrawPlace(v, q)
+        else
+        begin
+            :Spread(p);
+            if q.fan = 'down then first := 0;
+            if q.fan = 'right then first := Max(0, n - 3);
+            for i := first to n - 1 do
+            begin
+                x := :CardX(p, i);
+                y := :CardY(p, i);
+                if cards[i] >= 64 then :DrawFace(v, cards[i], x, y, i = n - 1)
+                else :DrawBack(v, x, y, i = n - 1);
+            end;
+        end;
+        if self.gSel and self.gSel.p = p then :DrawFrame(v, p, self.gSel.i);
+        if self.gHint then
+        begin
+            if self.gHint.from = p then :DrawFrame(v, p, self.gHint.i);
+            if self.gHint.dest = p then :DrawFrame(v, p, n - 1);
+        end;
+        nil;
+    end,
+
+    DrawFrame: func(v, p, i)
+    begin
+        local b := :CardsBox(p, i);
+        v:DrawShape(MakeRoundRect(b.left, b.top, b.right, b.bottom, 8), kSlPickedStyle);
+    end,
+
+    // an empty place; the stock has a ring if it can be gone through again
+    // and a cross if not
+    DrawPlace: func(v, q)
+    begin
+        local x := q.px;
+        local y := q.py;
+        local cx := x + self.gCw div 2;
+        local cy := y + self.gCh div 2;
+        if q.kind = 'peak then return nil;
+        v:DrawShape(MakeRoundRect(x, y, x + self.gCw, y + self.gCh, 8), kSlPlaceStyle);
+        if q.kind = 'stock then
+        begin
+            if self.gGame:CanDeal() then v:DrawShape(MakeOval(cx - 9, cy - 9, cx + 9, cy + 9), kSlSignStyle)
+            else v:DrawShape([MakeLine(cx - 7, cy - 7, cx + 7, cy + 7), MakeLine(cx + 7, cy - 7, cx - 7, cy + 7)], kSlSignStyle);
+        end;
+        if q.kind = 'foundation and q.empty = 1 then v:CopyBits(kSlRankPics[1][0], cx - 6, cy - 6, 1);
+        nil;
+    end,
+
+    DrawFace: func(v, c, x, y, whole)
+    begin
+        local suit := (c mod 64) div 13;
+        local rank := (c mod 64) mod 13;
+        local w := self.gCw;
+        local h := self.gCh;
+        v:DrawShape(MakeRoundRect(x, y, x + w, y + h, 8), kSlCardStyle);
+        v:CopyBits(kSlRankPics[suit mod 2][rank], x + 3, y + 3, 1);
+        v:CopyBits(kSlSmallPics[suit], x + w - 13, y + 3, 1);
+        if not whole then return nil;
+        // kings, queens and jacks have a frame
+        if rank > 9 then v:DrawShape(MakeRect(x + 6, y + 17, x + w - 6, y + h - 4), kSlFaceStyle);
+        v:CopyBits(kSlBigPics[suit], x + w div 2 - 10, y + (h + 12) div 2 - 10, 1);
+        nil;
+    end,
+
+    DrawBack: func(v, x, y, whole)
+    begin
+        local w := self.gCw;
+        local h := self.gCh;
+        v:DrawShape(MakeRoundRect(x, y, x + w, y + h, 8), kSlBackStyle);
+        if whole then v:DrawShape(MakeRoundRect(x + 3, y + 3, x + w - 3, y + h - 3, 6), kSlWeaveStyle);
+        nil;
+    end,
+
+    // ---------------- windows ----------------
+
+    CloseSlips: func()
+    begin
+        if self.gTextSlip then self.gTextSlip:Close();
+        if self.gListSlip then self.gListSlip:Close();
+        nil;
+    end,
+
+    ShowGames: func()
+    begin
+        local slip;
+        :CloseSlips();
+        self.gListFrom := 0;
+        self.gRowViews := Array(kSlRows, nil);
+        slip := BuildContext(kSlListSlip);
+        slip.slBase := self;
+        slip:Open();
+        self.gListSlip := slip;
+        nil;
+    end,
+
+    RowText: func(row)
+    begin
+        local all := :AllGames();
+        local i := self.gListFrom + row;
+        if i >= Length(all) then return "";
+        return all[i].name & "\n" & :StatsText(all[i]);
+    end,
+
+    ListPage: func()
+    begin
+        self.gListFrom := self.gListFrom + kSlRows;
+        if self.gListFrom >= Length(:AllGames()) then self.gListFrom := 0;
+        foreach r in self.gRowViews do SetValue(r, 'text, :RowText(r.row));
+        nil;
+    end,
+
+    RowTap: func(row)
+    begin
+        local all := :AllGames();
+        local i := self.gListFrom + row;
+        if row < 0 or row >= kSlRows or i >= Length(all) then return nil;
+        :CloseSlips();
+        if all[i].id = self.gS.id then return nil;
+        :OpenGame(all[i].id);
+        :SavePrefs();
+        :UpdateUI();
+        self.views.board:Dirty();
+    end,
+
+    DrawListBack: func(v)
+    begin
+        local lines := Array(0, nil);
+        for i := 0 to 8 do AddArraySlot(lines, MakeLine(0, i * 27, 264, i * 27));
+        v:DrawShape(lines, kSlLineStyle);
+    end,
+
+    ShowHelp: func()
+        :ShowPages(self.gGame.name, [self.gGame.help, kSlHelpText]),
+
+    ShowWin: func(s)
+    begin
+        local t;
+        if not self.views or self.gS <> s or not s.over then return nil;
+        t := :Stats(s.id);
+        :ShowPages("You won!", [self.gGame.name & "," && s.moves && "moves\n\n" & :StatsText(self.gGame)
+            & "\nWon in a row:" && t.row & "\n\nTap New for another game."]);
+    end,
+
+    ShowPages: func(title, pages)
+    begin
+        local slip;
+        if not self.views then return nil;           // the app has closed
+        :CloseSlips();
+        self.gSlipTitle := title & "";
+        self.gPages := pages;
+        self.gPageNo := 0;
+        slip := BuildContext(kSlTextSlip);
+        slip.slBase := self;
+        slip:Open();
+        self.gTextSlip := slip;
+        nil;
+    end,
+
+    PageButton: func()
+    begin
+        if self.gPageNo < Length(self.gPages) - 1 then return "Next";
+        return "OK";
+    end,
+
+    NextPage: func(btn)
+    begin
+        if self.gPageNo >= Length(self.gPages) - 1 then
+        begin
+            if self.gTextSlip then self.gTextSlip:Close();
+            return nil;
+        end;
+        self.gPageNo := self.gPageNo + 1;
+        if self.gPageView then SetValue(self.gPageView, 'text, self.gPages[self.gPageNo]);
+        SetValue(btn, 'text, :PageButton());
+    end,
+
+    // ---------------- saving ----------------
+
+    LoadPrefs: func()
+    begin
+        self.gStates := Clone({});
+        self.gStats := Clone({});
+        self.gCurrent := 'klondike;
+        try SetRandomSeed(Ticks()); onexception |evt.ex| do nil;
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({states: nil}));
+            if IsFrame(prefs.states) then self.gStates := DeepClone(prefs.states);
+            if IsFrame(prefs.stats) then self.gStats := DeepClone(prefs.stats);
+            if prefs.current then self.gCurrent := prefs.current;
+        end
+        onexception |evt.ex| do nil;
+    end,
+
+    SavePrefs: func()
+    begin
+        try
+        begin
+            local prefs := GetAppPrefs(kAppSymbol, Clone({states: nil}));
+            prefs.states := DeepClone(self.gStates);
+            prefs.stats := DeepClone(self.gStats);
+            prefs.current := self.gCurrent;
+            EntryChangeXmit(prefs, kAppSymbol);
+        end
+        onexception |evt.ex| do nil;
+    end
+});

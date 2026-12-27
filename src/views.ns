@@ -1,0 +1,207 @@
+// =====================================================================
+//  NewtSol  -  NewtonScript source for NTK 1.6.x
+//  Target: MessagePad 2000/2100 (Newton OS 2.1).
+//
+//  A table for solitaire games.  Four games are built in, and more can
+//  be added by installing game packages.
+//
+//  HOW TO BUILD: see README.md.  NewtSol.ns and .f are put
+//  together from src/ by pkg/join.py; change the files in src/.
+//  The text file goes ABOVE the layout in the NTK project, and the
+//  layout's base view (a plain clView) gets this one-line afterScript:
+//
+//      foreach slot, val in kSlBase do thisView.(slot) := val;
+//
+//  Plain ASCII on purpose (NTK reads MacRoman text files).
+// =====================================================================
+
+// Version shown in About. Bumped with every change; see CHANGELOG.md.
+DefConst('kSlVersion, "1.0");
+
+// The kind of game frame this version understands.
+DefConst('kSlApi, 1);
+
+// The global variable where installed game packages put their games.
+DefConst('kSlRegistry, '|NewtSolGames:fstltna|);
+
+DefConst('kSlFrameStyle,  {penSize: 2, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kSlTableStyle,  {penSize: 0, penPattern: vfNone, fillPattern: kRGB_Gray2});
+DefConst('kSlEdgeStyle,   {penSize: 1, penPattern: vfBlack, fillPattern: vfNone});
+DefConst('kSlCardStyle,   {penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
+DefConst('kSlBackStyle,   {penSize: 1, penPattern: vfBlack, fillPattern: kRGB_Gray9});
+DefConst('kSlWeaveStyle,  {penSize: 1, penPattern: vfWhite, fillPattern: vfNone});
+DefConst('kSlPlaceStyle,  {penSize: 1, penPattern: kRGB_Gray8, fillPattern: vfNone});
+DefConst('kSlSignStyle,   {penSize: 2, penPattern: kRGB_Gray8, fillPattern: vfNone});
+DefConst('kSlFaceStyle,   {penSize: 1, penPattern: kRGB_Gray6, fillPattern: vfNone});
+DefConst('kSlPickedStyle, {penSize: 3, penPattern: vfBlack, fillPattern: vfNone});
+DefConst('kSlLineStyle,   {penSize: 1, penPattern: vfBlack});
+// 2 is modeXor: drawing it twice takes it away again
+DefConst('kSlDragStyle,   {penSize: 2, penPattern: vfBlack, fillPattern: vfNone, transferMode: 2});
+
+DefConst('kSlRows, 8);               // rows in the list of games
+
+DefConst('kSlRankNames, ["ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"]);
+DefConst('kSlSuitNames, ["clubs", "diamonds", "spades", "hearts"]);
+
+DefConst('kSlHelpText,
+    "Drag a card to where it should go. Or tap it, then tap where it should go. Tapping it twice sends it to the best place.\n\nTap the stock to turn over cards.\n\nGames: choose a game. Each keeps its place until you come back.\nNew: a new deal, or the same one again.\nUndo: take back moves, right to the start.\nHint: shows a move.\nCollect: sends home every card that can go.");
+
+DefConst('kSlAboutText,
+    "Version " & kSlVersion & "\nKlondike, FreeCell, Golf and TriPeaks, with room for more: install a game package and it appears under Games.\n\n(C) 2026 - Marisa Giancarla\ninfo@newtoncity.org\nhttps://newtoncity.org");
+
+// ---------------------------------------------------------------------
+//  Child view templates
+// ---------------------------------------------------------------------
+
+DefConst('kSlText, {
+    _proto: protoStaticText,
+    text: "",
+    viewFont: ROM_fontSystem9,
+    viewJustify: vjCenterH + oneLineOnly,
+    boxKey: 'status,
+    viewSetupFormScript: func() self.viewBounds := slBase:Layout().(self.boxKey),
+    viewSetupDoneScript: func() slBase.views.(self.boxKey) := self
+});
+DefConst('kSlStatusView,  {_proto: kSlText, boxKey: 'status, viewFont: ROM_fontSystem10Bold});
+DefConst('kSlMessageView, {_proto: kSlText, boxKey: 'message});
+
+DefConst('kSlBoardView, {
+    viewClass: clView,
+    viewFlags: vVisible + vClickable,
+    viewFormat: vfNone,
+    viewSetupFormScript: func() self.viewBounds := slBase:Layout().board,
+    viewSetupDoneScript: func() slBase.views.board := self,
+    viewDrawScript: func() slBase:DrawBoard(self),
+    viewClickScript: func(unit)
+    begin
+        slBase:BoardClick(self, unit);
+        true;
+    end
+});
+
+DefConst('kSlButton, {
+    _proto: protoTextButton,
+    text: "",
+    slot: 0,
+    cmd: nil,
+    viewSetupFormScript: func() self.viewBounds := slBase:Layout().btns[self.slot],
+    viewSetupDoneScript: func() slBase.views.(self.cmd) := self,
+    buttonClickScript: func() slBase:Command(self.cmd, self)
+});
+DefConst('kSlBtn0, {_proto: kSlButton, slot: 0, cmd: 'games,   text: "Games"});
+DefConst('kSlBtn1, {_proto: kSlButton, slot: 1, cmd: 'newDeal, text: "New"});
+DefConst('kSlBtn2, {_proto: kSlButton, slot: 2, cmd: 'undo,    text: "Undo"});
+DefConst('kSlBtn3, {_proto: kSlButton, slot: 3, cmd: 'hint,    text: "Hint"});
+DefConst('kSlBtn4, {_proto: kSlButton, slot: 4, cmd: 'collect, text: "Collect"});
+
+// The standard "i" button in the lower left corner
+DefConst('kSlInfoButton, {
+    _proto: protoInfoButton,
+    viewFlags: vVisible + vClickable,
+    viewJustify: vjCenterH + vjCenterV,
+    viewSetupFormScript: func()
+    begin
+        local vb, w, h;
+        inherited:?viewSetupFormScript();   // let the proto set up its icon
+        vb := self.viewBounds;
+        w := vb.right - vb.left;
+        h := vb.bottom - vb.top;
+        if w <= 0 or h <= 0 then
+        begin
+            w := 18;
+            h := 16;
+        end;
+        self.viewBounds := RelBounds(6, slBase:Layout().btnTop + (16 - h) div 2, w, h);
+    end,
+    DoInfoAbout: func() slBase:ShowPages("NewtSol", [kSlAboutText]),
+    DoInfoHelp: func() slBase:ShowHelp()
+});
+
+DefConst('kSlCloseBox, {
+    _proto: protoCloseBox,
+    viewJustify: vjParentRightH + vjParentBottomV,
+    viewBounds: {left: -22, top: -24, right: -6, bottom: -6},
+    buttonClickScript: func() slBase:Close()
+});
+
+// A window for help and results.  The Newton's own alert box cuts off
+// anything longer than about eight lines.
+DefConst('kSlTextSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 280, bottom: 240},
+    viewQuitScript: func()
+    begin
+        slBase.gTextSlip := nil;
+        slBase.gPageView := nil;
+        slBase.gPages := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 10, top: 8, right: 270, bottom: 24},
+         viewSetupFormScript: func() self.text := slBase.gSlipTitle},
+        {_proto: protoStaticText, text: "",
+         viewFont: ROM_fontSystem9,
+         viewJustify: vjLeftH,
+         viewBounds: {left: 10, top: 28, right: 270, bottom: 210},
+         viewSetupFormScript: func() self.text := slBase.gPages[0],
+         viewSetupDoneScript: func() slBase.gPageView := self},
+        {_proto: protoTextButton, text: "OK",
+         viewBounds: {left: 10, top: 216, right: 60, bottom: 232},
+         viewSetupFormScript: func() self.text := slBase:PageButton(),
+         buttonClickScript: func() slBase:NextPage(self)}
+    ]
+});
+
+// The list of games: a name and a line about how you did for each.  The
+// area behind the text takes the taps.
+DefConst('kSlListRow, {
+    _proto: protoStaticText,
+    text: "",
+    viewFont: ROM_fontSystem9,
+    viewJustify: vjLeftH,
+    viewFlags: vVisible + vReadOnly,
+    row: 0,
+    viewSetupFormScript: func()
+    begin
+        self.viewBounds := {left: 12, top: 27 + self.row * 27, right: 266, bottom: 52 + self.row * 27};
+        self.text := slBase:RowText(self.row);
+    end,
+    viewSetupDoneScript: func() slBase.gRowViews[self.row] := self
+});
+DefConst('kSlListSlip, {
+    _proto: protoFloatNGo,
+    viewJustify: vjParentCenterH + vjParentCenterV,
+    viewBounds: {left: 0, top: 0, right: 276, bottom: 266},
+    viewQuitScript: func()
+    begin
+        slBase.gListSlip := nil;
+        slBase.gRowViews := nil;
+        inherited:?viewQuitScript();
+    end,
+    stepChildren: [
+        {_proto: protoStaticText, text: "Games",
+         viewFont: ROM_fontSystem10Bold,
+         viewBounds: {left: 8, top: 6, right: 268, bottom: 22}},
+        {viewClass: clView, viewFlags: vVisible + vClickable, viewFormat: vfNone,
+         viewBounds: {left: 6, top: 25, right: 270, bottom: 243},
+         viewDrawScript: func() slBase:DrawListBack(self),
+         viewClickScript: func(unit)
+         begin
+             slBase:RowTap((GetPoint(firstY, unit) - self:GlobalBox().top) div 27);
+             true;
+         end},
+        {_proto: kSlListRow, row: 0}, {_proto: kSlListRow, row: 1},
+        {_proto: kSlListRow, row: 2}, {_proto: kSlListRow, row: 3},
+        {_proto: kSlListRow, row: 4}, {_proto: kSlListRow, row: 5},
+        {_proto: kSlListRow, row: 6}, {_proto: kSlListRow, row: 7},
+        {_proto: protoTextButton, text: "Cancel",
+         viewBounds: {left: 8, top: 246, right: 58, bottom: 260},
+         buttonClickScript: func() slBase:CloseSlips()},
+        {_proto: protoTextButton, text: "More",
+         viewBounds: {left: 66, top: 246, right: 116, bottom: 260},
+         buttonClickScript: func() slBase:ListPage()}
+    ]
+});

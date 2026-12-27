@@ -1,0 +1,183 @@
+"""Plays NewtSol on the simulated Newton.
+
+    python3 tests/test_game.py [-p] [deals of each game] [-s folder for screenshots]
+
+-p tests the compiled packages instead of the source."""
+import os, random, sys, re
+import newton
+from newton import *
+ROOT = os.path.dirname(HERE); args = sys.argv[1:]
+PACKED = '-p' in args
+if PACKED: newton.PKG = ROOT + '/NewtSol.pkg'; args.remove('-p')
+SHOTS = None
+if '-s' in args: i = args.index('-s'); SHOTS = args[i + 1]; del args[i:i + 2]
+DEALS = int(args[0]) if args else 6
+
+def install(n, name='NewtSolYukon'):
+    """installs a game package, as the Newton would; gives back how to remove it"""
+    rem = F()
+    if PACKED:
+        pk = newton.Package('%s/games/%s.pkg' % (ROOT, name), {}); part = pk.part; n.theirs = {id(v): v for v in pk.seen.values()}
+    else:
+        ip = n.ip; part = F(); old = dict(ip.fn)
+        ip.fn['setpartframeslot'] = lambda k, v: part.__setitem__(k, v)
+        src = open('%s/games/%s.ns' % (ROOT, name)).read()
+        ip.g['installscript'] = ip.g['removescript'] = None
+        holder = F(installscript=None, removescript=None)
+        for e in Parser(src).program(): ip.ev(e, Env(), (holder, holder))
+        part.update(holder)
+    n.ip.call(part[sym('installscript')], [part, rem])
+    return lambda: n.ip.call(part[sym('removescript')], [rem])
+
+def left_behind(n):
+    """anything in the Newton's memory that belongs to a removed package; the real one would ask for it back"""
+    seen, found = set(), []
+    def walk(v, path):
+        if id(v) in seen or isinstance(v, Sym): return
+        seen.add(id(v))
+        if id(v) in getattr(n, 'theirs', {}) and v not in ('',): found.append(path)
+        for k, x in (list(v.items()) if isinstance(v, Frame) else enumerate(v) if isinstance(v, Arr) else ()): walk(x, path + '.' + str(k))
+    walk(n.base, 'app'); walk(n.globals, 'globals'); return found
+
+def state(n): return n.v('gS')
+def piles(n): return [list(p) for p in state(n)[sym('piles')]]
+def snap(n): s = state(n); return piles(n), s[sym('score')], list(s[sym('numbers')]), s[sym('moves')]
+def call(n, m, *a): return n.ip.send(n.base, m, list(a))
+def check(n):
+    cards = sorted(c % 64 for p in piles(n) for c in p); assert cards == list(range(52)), 'cards went missing'
+    assert state(n)[sym('score')] >= 0
+    if n.live:      # what was drawn bit by bit must equal the whole board drawn anew
+        sel = n.live.copy(); assert sel.tobytes() == n.paint().tobytes(), 'the board is not drawn right'
+def pick(n, name):
+    n.click('Games'); rows = [n.ip.get(k, sym('text')) for k in n.slips[-1][sym('kids')] if n.ip.lookup(k, sym('row'), False)[1]]
+    n.row(next(i for i, r in enumerate(rows) if r.startswith(name))); assert not n.slips; return rows
+def new(n, item='New'): n.click('New'); n.pick(item); check(n)
+
+def play(n, rng, limit=160):
+    """follows the hints, now and then something else; returns whether it won"""
+    trail = [snap(n)]; seen = 0
+    for _ in range(limit):
+        if state(n)[sym('over')]: break
+        m = call(n, 'FindMove', None); deal = n.ip.send(n.v('gGame'), 'CanDeal', [])
+        if not m and not deal: assert 'No more' in n.v('gMessage') or len(trail) == 1, n.v('gMessage'); break
+        before = snap(n); w = m[sym('worth')] if m else 0
+        if m and (w > 10 or not deal) and (w > 10 or rng.random() < .8):
+            p, i, t = (m[sym(k)] for k in ('from', 'i', 'dest')); a = n.center(p, i)
+            q = n.v('gPiles')[t]; b = q[sym('px')] + 12, q[sym('py')] + 9
+            how = rng.randrange(3)
+            if n.v('gPiles')[p].get(sym('tap')): n.stroke(a)
+            elif how == 0: n.stroke(a, (a[0] + 9, a[1] + 9), b, b)       # drag
+            elif how == 1: n.stroke(a); check(n); n.stroke(b)            # tap, tap
+            else: n.stroke(a); n.stroke(a)                               # tap twice
+            assert snap(n) != before, 'the hinted move did nothing'
+        elif deal:
+            q = n.v('gPiles')[call(n, 'Find', sym('stock'))]; n.stroke((q[sym('px')] + 20, q[sym('py')] + 20)); assert snap(n) != before
+        else: n.click('Collect') if rng.random() < .3 else None; break
+        check(n); trail.append(snap(n))
+        r = rng.random()
+        if r < .06: n.click('Hint'); check(n)
+        elif r < .1 and not state(n)[sym('over')]:
+            n.click('Undo'); check(n); trail.pop(); assert snap(n) == trail[-1], 'undo differs'
+        elif r < .13:                                                    # scribbles must be harmless
+            for _ in range(4): n.stroke((rng.randrange(310), rng.randrange(380)), (rng.randrange(310), rng.randrange(380))); check(n)
+            trail = [snap(n)] if snap(n) != trail[-1] else trail
+    won = bool(n.ip.send(n.v('gGame'), 'Won', [])); assert won == bool(state(n)[sym('over')])
+    if not won:
+        while state(n)[sym('undo')]:
+            n.click('Undo')
+        first = state(n); assert first[sym('score')] == 0 and first[sym('moves')] == 0, 'undo to the start: score %r' % first[sym('score')]
+        assert not any(first[sym('numbers')]); check(n)
+    n.run(1000)
+    if won: assert len(n.slips) == 1; n.click('OK', n.slips[0])
+    return won
+
+rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon']
+SIZE = {'Klondike': [24, 0, 0, 0, 0, 0] + list(range(1, 8)), 'FreeCell': [0] * 8 + [7] * 4 + [6] * 4,
+        'Golf': [5] * 7 + [16, 1], 'TriPeaks': [1] * 28 + [23, 1], 'Yukon': [1, 6, 7, 8, 9, 10, 11] + [0] * 4}
+for size in ((320, 434), (434, 320), (480, 276)):
+    n = Newton(*size); install(n)
+    for g in GAMES:
+        pick(n, g); assert [len(p) for p in piles(n)] == SIZE[g], (g, [len(p) for p in piles(n)])
+        b = n.gbox(n.v('views')[sym('board')]); W, H = b[sym('right')] - b[sym('left')], b[sym('bottom')] - b[sym('top')]
+        for q in n.v('gPiles'):
+            x, y = q[sym('px')], q[sym('py')]; assert x >= 1 and y >= 1 and x + n.v('gCw') <= W - 1 and y + n.v('gCh') <= H - 1, (g, size, x, y)
+        # no two piles touch unless one covers the other
+        spots = [(q[sym('px')], q[sym('py')], q.get(sym('kind'))) for q in n.v('gPiles')]
+        if g != 'TriPeaks':
+            for i, a in enumerate(spots):
+                for c in spots[:i]: assert abs(a[0] - c[0]) >= n.v('gCw') or abs(a[1] - c[1]) >= n.v('gCh'), (g, size, a, c)
+        check(n)
+print('layouts right')
+
+wins = {}
+for g in GAMES:
+    n = Newton(seed=rng.randrange(9999)); install(n); pick(n, g); n.paint(); wins[g] = 0
+    for d in range(DEALS):
+        new(n) if d else None
+        if d % 2 and g in ('Klondike', 'Golf'): new(n, 'New: ' + ('Draw 3' if g == 'Klondike' else 'King'))
+        n.live = None if d > 1 else n.paint()                            # comparing pictures is slow, so not always
+        if n.live is None and hasattr(n, 'cv'): del n.cv
+        wins[g] += play(n, rng)
+    deck = list(state(n)[sym('deck')]); new(n, 'Same'); assert list(state(n)[sym('deck')]) == deck
+    s = n.v('gStats').get(sym(g.lower())); assert (s[sym('won')] if s else 0) == wins[g], (s, wins)
+print('robot wins of', DEALS, wins)
+
+# a nearly finished Klondike: collect, win, statistics
+n = Newton(seed=3); s = state(n)
+def lay(n, **p):
+    q = state(n)[sym('piles')]
+    for i in range(len(q)): q[i][:] = p.get('p%d' % i, [])
+up = lambda s, a, b: [64 + s * 13 + r for r in range(a, b)]
+lay(n, p2=up(0, 0, 12), p3=up(1, 0, 13), p4=up(2, 0, 13), p5=up(3, 0, 12), p6=[3 * 13 + 12] + up(0, 12, 13))
+n.click('Collect'); check(n); assert state(n)[sym('over')] and n.v('gMessage') == 'You won!'
+n.run(1000); t = n.ip.get(n.slips[0][sym('kids')][1], sym('text')); assert 'Won 1 of 1' in t and '1 move' in t, t
+n.click('OK', n.slips[0]); n.click('Undo'); assert 'won' in n.v('gMessage'); n.click('Hint')
+new(n); assert n.v('gStats')[sym('klondike')][sym('played')] == 1
+# rules worth checking one by one
+new(n); lay(n, p0=[1, 2, 3], p6=up(0, 12, 13), p7=[5] + up(1, 11, 12), p8=up(0, 11, 12), p9=up(3, 0, 1), p1=up(2, 5, 6), p10=[], p11=up(2, 10, 11))
+ok = lambda a, i, b: bool(n.ip.send(n.v('gGame'), 'CanDrop', [a, i, b]))
+assert ok(7, 1, 6) and not ok(8, 0, 6) and ok(6, 0, 10) and not ok(7, 1, 10) and ok(9, 0, 2) and not ok(1, 0, 2) and ok(11, 0, 7)
+call(n, 'MoveCards', 7, 1, 6); assert piles(n)[7] == [5 + 64] and state(n)[sym('score')] == 5
+assert ok(6, 1, 10) == False and bool(n.ip.send(n.v('gGame'), 'CanPick', [6, 0]))
+pick(n, 'FreeCell'); lay(n, p8=up(0, 5, 6) + up(1, 4, 5) + up(0, 3, 4) + up(1, 2, 3), p9=up(1, 6, 7), p10=[64 + 40], p11=[64 + 41], p12=[64 + 42], p13=[64 + 43], p14=[64 + 44], p15=[64 + 45], p0=[64 + 30], p1=[64 + 31])
+mr = lambda a, b: n.ip.send(n.v('gGame'), 'MaxRun', [a, b])
+assert mr(8, 9) == 3 and not ok(8, 0, 9) and ok(8, 3, 2); state(n)[sym('piles')][1][:] = []; assert mr(8, 9) == 4 and ok(8, 0, 9)
+state(n)[sym('piles')][15][:] = []; assert mr(8, 9) == 8 and mr(8, 15) == 4
+pick(n, 'Golf'); new(n, 'New: No'); lay(n, p0=up(0, 12, 13), p1=up(1, 1, 2), p2=up(1, 11, 12), p8=up(2, 0, 1)); assert not ok(0, 0, 8) and ok(1, 0, 8)
+pick(n, 'Klondike'); print('rules right')
+
+# saving, coming back, and game packages coming and going
+prefs = F(); n = Newton(prefs=prefs); gone = install(n); pick(n, 'Yukon'); play(n, random.Random(1), 6)
+m = call(n, 'FindMove', True); call(n, 'MoveCards', m[sym('from')], m[sym('i')], m[sym('dest')]); was = snap(n)
+assert any('Game waiting' in r for r in pick(n, 'Klondike')); pick(n, 'Yukon'); assert snap(n) == was
+n.close(n.base); assert n.v('gGame') is None and n.v('gPiles') is None
+n2 = Newton(prefs=prefs); assert state(n2)[sym('id')] == 'klondike', 'opens without the missing package'
+gone = install(n2); rows = pick(n2, 'Yukon'); assert snap(n2) == was and any(r.startswith('Yukon') for r in rows)
+n2.click('Undo'); n2.click('Hint'); assert left_behind(n2) or not PACKED
+n2.click('Games'); gone(); assert not left_behind(n2), left_behind(n2); assert not n2.slips and state(n2)[sym('id')] == 'klondike' and n2.v('gGame')[P][sym('id')] == 'klondike'
+n2.click('Games'); assert not any(n2.ip.get(k, sym('text')).startswith('Yukon') for k in n2.slips[0][sym('kids')] if n2.ip.lookup(k, sym('row'), False)[1])
+n2.click('Cancel', n2.slips[0]); gone2 = install(n2); pick(n2, 'Yukon'); n2.click('New'); n2.popup = None; n2.close(n2.base); gone2(); assert not left_behind(n2), left_behind(n2)
+n3 = Newton(prefs=F(states='rubbish'), seed=2); check(n3)
+if PACKED: assert not getattr(n.ip, 'noframe', 0)
+print('saving and packages right')
+
+# the windows
+n = Newton(); info = next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1])
+n.ip.send(info, 'DoInfoHelp', []); n.click('Next', n.slips[0]); n.click('OK', n.slips[0]); assert not n.slips
+n.ip.send(info, 'DoInfoAbout', []); n.click('OK', n.slips[0]); assert not n.slips
+n.click('Games'); n.click('More', n.slips[0]); n.click('Cancel', n.slips[0])
+
+if SHOTS:
+    os.makedirs(SHOTS, exist_ok=True)
+    for size, tag in (((320, 434), ''), ((434, 320), '-wide')):
+        n = Newton(*size, seed=11); install(n)
+        for g in GAMES:
+            pick(n, g); r = random.Random(4)
+            for _ in range(14):
+                m = call(n, 'FindMove', None); deal = n.ip.send(n.v('gGame'), 'CanDeal', [])
+                if m and (m[sym('worth')] > 10 or not deal): call(n, 'MoveCards', m[sym('from')], m[sym('i')], m[sym('dest')])
+                elif deal: call(n, 'Tapped', F(p=call(n, 'Find', sym('stock')), i=0))
+            n.click('Hint'); n.shot('%s/%s%s.png' % (SHOTS, g, tag))
+        n.click('Games'); n.shot('%s/list%s.png' % (SHOTS, tag)); n.click('Cancel', n.slips[0])
+        n.ip.send(next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1]), 'DoInfoHelp', []); n.shot('%s/help%s.png' % (SHOTS, tag))
+print('all passed')

@@ -1,0 +1,289 @@
+// ---------------------------------------------------------------------
+//  The rules every game starts from, and the four built-in games.
+//
+//  A game is one frame.  Whatever it leaves out comes from kSlRules.
+//  Installed game packages use exactly the same kind of frame, so the
+//  built-in games are also examples to copy.  See PLUGINS.md.
+//
+//  Inside a game's methods, `table` is the engine and `opt` the number of
+//  the chosen option.
+// ---------------------------------------------------------------------
+
+DefConst('kSlRules, {
+    // how many cards one tap on the stock turns over
+    StockCount: func() 1,
+
+    // may the waste be turned over when the stock runs out?
+    CanRecycle: func() nil,
+
+    // would tapping the stock do anything?
+    CanDeal: func()
+    begin
+        local stock := table:Find('stock);
+        local waste;
+        if not stock then return nil;
+        if table:Size(stock) > 0 then return true;
+        waste := table:Find('waste);
+        return waste and :CanRecycle() and table:Size(waste) > 0;
+    end,
+
+    // tapping the stock: turn over some cards, or turn the waste back
+    StockTap: func()
+    begin
+        local stock := table:Find('stock);
+        local waste := table:Find('waste);
+        local n := table:Size(stock);
+        if n > 0 then
+        begin
+            table:Move(stock, waste, Min(n, :StockCount()), true);
+            :Dealt();
+        end
+        else
+        begin
+            table:Move(waste, stock, table:Size(waste), true);
+            :Recycled();
+        end;
+    end,
+
+    // may card i of pile p, with the cards on top of it, be picked up?
+    CanPick: func(p, i)
+    begin
+        local how := table:Pile(p).pick;
+        local last := table:Size(p) - 1;
+        if not how or i < 0 or i > last or not table:IsUp(p, i) or table:Covered(p) then return nil;
+        if i = last then return true;
+        if how = 'faceUp then return true;
+        if how = 'run then return table:IsRun(p, i);
+        return nil;
+    end,
+
+    // may card i of pile `from`, with the cards on top of it, go to pile `dest`?
+    CanDrop: func(from, i, dest)
+    begin
+        local q := table:Pile(dest);
+        local n := table:Size(from) - i;
+        local c := table:Card(from, i);
+        local have := table:Size(dest);
+        if from = dest or n < 1 then return nil;
+        if q.max and have + n > q.max then return nil;
+        if q.kind = 'foundation and n > 1 then return nil;
+        if have = 0 then
+        begin
+            if not table:FitsEmpty(c, q.empty) then return nil;
+        end
+        else
+        begin
+            if not q.build or not table:IsUp(dest, have - 1) then return nil;
+            if not table:Fits(c, table:Card(dest, have - 1), q.build) then return nil;
+        end;
+        if n = 1 then return true;
+        return n <= :MaxRun(from, dest);
+    end,
+
+    // the most cards that may be moved together
+    MaxRun: func(from, dest) 999,
+
+    // called after things happen; games keep score here
+    Moved: func(from, dest, n) nil,
+    Flipped: func(p) nil,
+    Dealt: func() nil,
+    Recycled: func() nil,
+
+    // all cards home, or, in games without foundations, the board cleared
+    Won: func()
+    begin
+        local home := 0;
+        local left := 0;
+        local goal := nil;
+        local k;
+        for p := 0 to table:Count() - 1 do
+        begin
+            k := table:Pile(p).kind;
+            if k = 'foundation then
+            begin
+                goal := true;
+                home := home + table:Size(p);
+            end;
+            if k = 'column or k = 'peak then left := left + table:Size(p);
+        end;
+        if goal then return home = table:DeckSize();
+        return left = 0;
+    end,
+
+    // the result to keep as this game's best, and how to show it
+    Result: func() table:Score(),
+    ScoreText: func()
+    begin
+        if self.best then return "Score" && table:Score();
+        return "";
+    end
+});
+
+DefConst('kSlKlondike, {
+    id: 'klondike,
+    api: 1,
+    name: "Klondike",
+    version: "1.0",
+    cols: 7,
+    best: 'high,
+    options: ["Draw 1 card", "Draw 3 cards"],
+    help: "Bring all cards to the four piles at the top right, each suit from ace to king.\n\nIn the columns, build down in alternating colors. You can move part of a run. Only a king may go to an empty column.\n\nTap the stock to turn over cards, and tap its empty place to go through them again.\n\nA card home scores 10, a card from the waste to a column 5, a card turned over 5. Going through the stock again costs 100 when drawing one card.",
+
+    Piles: func()
+    begin
+        local p := [{kind: 'stock, x: 0, y: 0, deal: 'rest, up: 0},
+                    {kind: 'waste, x: 2, y: 0, fan: 'right, pick: 'top}];
+        for i := 0 to 3 do
+            AddArraySlot(p, {kind: 'foundation, x: 6 + i * 2, y: 0, build: 'up, empty: 1, pick: 'top});
+        for i := 0 to 6 do
+            AddArraySlot(p, {kind: 'column, x: i * 2, y: 4, fan: 'down, deal: i + 1, up: 1,
+                             build: 'alt, empty: 13, pick: 'run});
+        return p;
+    end,
+
+    StockCount: func()
+    begin
+        if opt = 1 then return 3;
+        return 1;
+    end,
+    CanRecycle: func() true,
+    Recycled: func() if opt = 0 then table:AddScore(-100),
+
+    Moved: func(from, dest, n)
+    begin
+        local a := table:Pile(from).kind;
+        local b := table:Pile(dest).kind;
+        if b = 'foundation and a <> 'foundation then table:AddScore(10);
+        if a = 'foundation and b = 'column then table:AddScore(-15);
+        if a = 'waste and b = 'column then table:AddScore(5);
+        nil;
+    end,
+    Flipped: func(p) table:AddScore(5)
+});
+
+DefConst('kSlFreeCell, {
+    id: 'freecell,
+    api: 1,
+    name: "FreeCell",
+    version: "1.0",
+    cols: 8,
+    help: "Bring all cards to the four piles at the top right, each suit from ace to king. Nearly every deal can be won.\n\nIn the columns, build down in alternating colors. Any card may go to an empty column.\n\nEach of the four cells at the top left holds one card.\n\nA run moves as one when there are enough empty cells and columns to have moved its cards one at a time.",
+
+    Piles: func()
+    begin
+        local p := [];
+        local n;
+        for i := 0 to 3 do
+            AddArraySlot(p, {kind: 'cell, x: i * 2, y: 0, max: 1, empty: 'any, pick: 'top});
+        for i := 0 to 3 do
+            AddArraySlot(p, {kind: 'foundation, x: 8 + i * 2, y: 0, build: 'up, empty: 1, pick: 'top});
+        for i := 0 to 7 do
+        begin
+            n := 6;
+            if i < 4 then n := 7;
+            AddArraySlot(p, {kind: 'column, x: i * 2, y: 4, fan: 'down, deal: n,
+                             build: 'alt, empty: 'any, pick: 'run});
+        end;
+        return p;
+    end,
+
+    MaxRun: func(from, dest)
+    begin
+        local n := 1;
+        for p := 0 to 3 do if table:Size(p) = 0 then n := n + 1;
+        for p := 8 to 15 do if p <> dest and table:Size(p) = 0 then n := n * 2;
+        return n;
+    end
+});
+
+DefConst('kSlGolf, {
+    id: 'golf,
+    api: 1,
+    name: "Golf",
+    version: "1.0",
+    cols: 7,
+    best: 'low,
+    options: ["No joining king and ace", "King and ace join"],
+    help: "Clear the seven columns.\n\nTap the last card of a column to play it if it is one higher or one lower than the open card at the top. Suits don't matter.\n\nWhen nothing fits, tap the stock for a new open card. You go through the stock only once.\n\nYour result is the number of cards left, so the lowest is best.",
+
+    Piles: func()
+    begin
+        local p := [];
+        local build := 'near;
+        if opt = 1 then build := 'nearWrap;
+        for i := 0 to 6 do
+            AddArraySlot(p, {kind: 'column, x: i * 2, y: 4, fan: 'down, deal: 5, pick: 'top, tap: true});
+        AddArraySlot(p, {kind: 'stock, x: 5, y: 0, deal: 'rest, up: 0});
+        AddArraySlot(p, {kind: 'waste, x: 7, y: 0, deal: 1, build: build});
+        return p;
+    end,
+
+    Result: func()
+    begin
+        local n := 0;
+        for p := 0 to 6 do n := n + table:Size(p);
+        return n;
+    end,
+    ScoreText: func() :Result() && "left," && table:Size(7) && "in stock"
+});
+
+DefConst('kSlTriPeaks, {
+    id: 'tripeaks,
+    api: 1,
+    name: "TriPeaks",
+    version: "1.0",
+    cols: 10,
+    overlap: 5,
+    best: 'high,
+    help: "Clear the three peaks.\n\nTap an uncovered card to play it if it is one higher or one lower than the open card at the top. King and ace join. Suits don't matter.\n\nCards turn over when nothing covers them.\n\nThe first card you play scores 1, the next 2 and so on, until you tap the stock, which costs 5 and starts you at 1 again. The first two peaks score 15 each and the last one 30.",
+
+    // 0-2 the tops, 3-8 and 9-17 the next rows, 18-27 the bottom row,
+    // 28 the stock, 29 the waste.  covers: the piles lying on this one
+    Piles: func()
+    begin
+        local p := [];
+        local a, b;
+        for i := 0 to 2 do
+            AddArraySlot(p, {kind: 'peak, x: 3 + i * 6, y: 5, deal: 1, up: 0, pick: 'top, tap: true,
+                             covers: [3 + i * 2, 4 + i * 2]});
+        for i := 0 to 5 do
+        begin
+            a := i div 2;
+            b := i mod 2;
+            AddArraySlot(p, {kind: 'peak, x: 2 + a * 6 + b * 2, y: 7, deal: 1, up: 0, pick: 'top, tap: true,
+                             covers: [9 + a * 3 + b, 10 + a * 3 + b]});
+        end;
+        for i := 0 to 8 do
+            AddArraySlot(p, {kind: 'peak, x: 1 + i * 2, y: 9, deal: 1, up: 0, pick: 'top, tap: true,
+                             covers: [18 + i, 19 + i]});
+        for i := 0 to 9 do
+            AddArraySlot(p, {kind: 'peak, x: i * 2, y: 11, deal: 1, pick: 'top, tap: true});
+        AddArraySlot(p, {kind: 'stock, x: 7, y: 0, deal: 'rest, up: 0});
+        AddArraySlot(p, {kind: 'waste, x: 10, y: 0, deal: 1, build: 'nearWrap});
+        return p;
+    end,
+
+    // the engine's number 0 counts the cards played in a row
+    Moved: func(from, dest, n)
+    begin
+        local row;
+        if from > 27 then return nil;
+        row := table:Number(0) + 1;
+        table:SetNumber(0, row);
+        table:AddScore(row);
+        if from < 3 then
+        begin
+            if table:Size(0) + table:Size(1) + table:Size(2) = 0 then table:AddScore(30)
+            else table:AddScore(15);
+        end;
+        nil;
+    end,
+    Dealt: func()
+    begin
+        table:SetNumber(0, 0);
+        table:AddScore(-5);
+    end,
+    ScoreText: func() "Score" && table:Score() & "," && table:Size(28) && "in stock"
+});
+
+DefConst('kSlBuiltIn, [kSlKlondike, kSlFreeCell, kSlGolf, kSlTriPeaks]);
