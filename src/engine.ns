@@ -182,10 +182,10 @@ DefConst('kSlBase, {
     begin
         local id := EnsureInternal(g.id);
         local s, j, c, n, list, up, q, game;
+        game := {_proto: g, _parent: kSlRules, table: self, opt: option};
         if not deck then
         begin
-            deck := Array(52 * :Either(g.decks, 1), 0);
-            for i := 0 to Length(deck) - 1 do deck[i] := i mod 52;
+            deck := game:Cards();
             for i := Length(deck) - 1 to 1 by -1 do
             begin
                 j := Random(0, i);
@@ -197,7 +197,6 @@ DefConst('kSlBase, {
         s := {id: id, opt: option, deck: deck, piles: Array(0, nil), score: 0, moves: 0,
               numbers: Array(8, 0), over: nil, undo: Array(0, 0)};
         // the game's own word on its piles, before there are any cards
-        game := {_proto: g, _parent: kSlRules, table: self, opt: option};
         list := game:Piles();
         c := 0;
         foreach p in list do
@@ -355,11 +354,12 @@ DefConst('kSlBase, {
         return (c mod 64) mod 13 + 1 = what;
     end,
 
-    // are the cards from i up all face up and built the way this pile is?
+    // are the cards from i up all face up, and do they follow each other the
+    // way this pile is built (or as its run says, if that's different)?
     IsRun: func(p, i)
     begin
         local cards := self.gS.piles[p];
-        local build := self.gPiles[p].build;
+        local build := :Either(self.gPiles[p].run, self.gPiles[p].build);
         if cards[i] < 64 then return nil;
         for k := i + 1 to Length(cards) - 1 do
             if not :Fits(cards[k], cards[k - 1], build) then return nil;
@@ -594,8 +594,16 @@ DefConst('kSlBase, {
         return best;
     end,
 
-    // how good a move looks; 0 if it changes nothing
+    // how good a move looks; the game has the last word, except on moves
+    // that change nothing
     Worth: func(from, i, dest)
+    begin
+        local w := :Looks(from, i, dest);
+        if w = 0 then return 0;
+        return self.gGame:Worth(from, i, dest, w);
+    end,
+
+    Looks: func(from, i, dest)
     begin
         local a := self.gPiles[from];
         local b := self.gPiles[dest];
@@ -630,10 +638,11 @@ DefConst('kSlBase, {
     begin
         local best := nil;
         local most := 0;
-        local w, k;
+        local w, k, good;
         foreach t in self.gTargets do
-            if self.gGame:CanDrop(from, i, t) and :Worth(from, i, t) > 0 then
+            if self.gGame:CanDrop(from, i, t) then
             begin
+                good := :Worth(from, i, t);
                 k := self.gPiles[t].kind;
                 w := 4;
                 if k = 'cell then w := 1
@@ -642,7 +651,8 @@ DefConst('kSlBase, {
                     w := 3;
                     if :Size(t) = 0 then w := 2;
                 end;
-                if w > most then
+                w := w * 1000 + good;
+                if good > 0 and w > most then
                 begin
                     most := w;
                     best := t;
@@ -781,7 +791,7 @@ DefConst('kSlBase, {
         if self.gS.over then return :Say("You won. Tap New for another game.");
         if self.gPiles[at.p].kind = 'stock then
         begin
-            if not self.gGame:CanDeal() then return :Say("The stock is used up.");
+            if not self.gGame:CanDeal() then return :Say(self.gGame:NoDeal());
             :BeginStep();
             self.gGame:StockTap();
             return :EndStep();
@@ -862,9 +872,10 @@ DefConst('kSlBase, {
         self.gBoardH := b.bottom - b.top;
         self.gBoardW := w;
         self.gCw := Min(pitch - 2 + lap, 42);
+        // narrow cards are a little taller, to keep room for the big suit;
         // lower cards if the lowest pile would not fit otherwise
         foreach q in self.gPiles do low := Max(low, q.y);
-        self.gCh := Min(self.gCw * 4 div 3, (4 * (self.gBoardH - 5) - 5 * low) div (4 + low));
+        self.gCh := Min(Max(self.gCw * 4 div 3, 46), (4 * (self.gBoardH - 5) - 5 * low) div (4 + low));
         foreach q in self.gPiles do
         begin
             q.px := left + q.x * pitch div 2 + (pitch - self.gCw) div 2;
@@ -929,12 +940,14 @@ DefConst('kSlBase, {
     begin
         local t := self.gGame:ScoreText();
         local n := self.gS.moves;
+        local f;
         if StrLen(t) > 0 then t := " -" && t;
         t := self.gGame.name & t & " -" && n && "moves";
         if n = 1 then t := SubStr(t, 0, StrLen(t) - 1);
         SetValue(self.views.status, 'text, t);
         SetValue(self.views.message, 'text, self.gMessage & "");
-        if :Find('foundation) then self.views.collect:Show()
+        f := :Find('foundation);
+        if f and self.gPiles[f].build then self.views.collect:Show()
         else self.views.collect:Hide();
         nil;
     end,
@@ -1051,8 +1064,8 @@ DefConst('kSlBase, {
         v:CopyBits(kSlSmallPics[suit], x + w - 13, y + 3, 1);
         if not whole then return nil;
         // kings, queens and jacks have a frame
-        if rank > 9 then v:DrawShape(MakeRect(x + 6, y + 17, x + w - 6, y + h - 4), kSlFaceStyle);
-        v:CopyBits(kSlBigPics[suit], x + w div 2 - 10, y + (h + 12) div 2 - 10, 1);
+        if rank > 9 then v:DrawShape(MakeRect(x + Min(6, w div 9), y + 17, x + w - Min(6, w div 9), y + h - 3), kSlFaceStyle);
+        v:CopyBits(kSlBigPics[suit], x + w div 2 - 10, y + Min((h + 12) div 2 - 10, h - 24), 1);
         nil;
     end,
 

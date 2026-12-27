@@ -1,14 +1,14 @@
 # NewtSol
 
-Version 1.0.2. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Version 1.1. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
-Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages; Yukon is included as an example.
+Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages. Spider and Yukon are included.
 
 ![From the test simulator](screenshots.png)
 
 ## Installing
 
-Install `NewtSol.pkg` in Einstein or on the 2100. It appears in Extras as **NewtSol**. For Yukon, also install `games/NewtSolYukon.pkg`, before or after. A game package has no icon of its own to open; its game appears under **Games**.
+Install `NewtSol.pkg` in Einstein or on the 2100. It appears in Extras as **NewtSol**. For Spider or Yukon, also install `games/NewtSolSpider.pkg` or `games/NewtSolYukon.pkg`, before or after. Spider needs NewtSol 1.1 or later; an older one doesn't list it. A game package has no icon of its own to open; its game appears under **Games**.
 
 ## Playing
 
@@ -59,7 +59,7 @@ The application:
 5. For the icon, copy `icon/NewtSol Icons` with its `.rsrc` and `.finf` entries into the BasiliskII shared folder and add it to the project.
 6. **Project > Build Package**.
 
-A game package is a project of its own: choose **Auto Part** as the kind of output, name the package `NewtSolYukon:fstltna`, and add only `games/NewtSolYukon.f`.
+A game package is a project of its own: choose **Auto Part** as the kind of output, name the package `NewtSolYukon:fstltna`, and add only `games/NewtSolYukon.f`. Spider is made the same way.
 
 ## Building without NTK
 

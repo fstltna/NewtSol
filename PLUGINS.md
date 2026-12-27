@@ -6,19 +6,19 @@ A game is one frame that says where the piles are and what the rules are. The pr
 2. Run `python3 pkg/build.py ...` as in the README. This makes `games/NewtSolYourGame.pkg`, and `games/NewtSolYourGame.f` for NTK.
 3. Install it. The game appears under **Games**.
 
-The four built-in games in `src/games.ns` are made exactly the same way, so they are examples too.
+The four built-in games in `src/games.ns` are made exactly the same way, so they are examples too. `plugins/Spider.ns` is a bigger one, with rules of its own.
 
 ## The frame
 
 | Slot | Meaning |
 |---|---|
 | `id` | A symbol no other game uses, such as `'yukon`. Saved games go by it |
-| `api` | `1` |
+| `api` | `1`, or `2` if it uses anything marked (2) below. NewtSol 1.0 leaves out games marked `2` |
 | `name`, `version`, `help` | Texts. `help` has room for about 14 lines |
 | `cols` | How many cards fit side by side; sets the size of the cards |
 | `options` | Optional: up to a few texts, shown under **New**. The rules find the number of the chosen one, from 0, in `opt` |
 | `best` | Optional: `'high` or `'low`, whether a high or low result is better |
-| `decks` | Optional. Leave it out: only one deck has been tested |
+| `decks` | Optional: how many decks, up to 2 |
 | `overlap` | Optional: dots by which cards beside each other overlap |
 | `Piles` | A function giving the list of piles |
 
@@ -36,6 +36,7 @@ Piles are numbered from 0 in the order of the list, and dealt in that order. Lat
 | `up` | How many of those are face up; all if left out |
 | `pick` | What can be picked up: `'top`, `'run` (cards that follow each other as in `build`), `'faceUp` (any face-up card with all on top of it); nothing if left out |
 | `build` | What goes on the top card: see below; nothing if left out |
+| `run` | (2) For `pick: 'run`, when cards must follow each other differently from `build`: Spider has `build: 'down, run: 'suit` |
 | `empty` | What goes on an empty pile: `'any`, or a rank (1 ace, 13 king); nothing if left out |
 | `max` | The most cards it holds |
 | `tap` | `true`: one tap plays the card |
@@ -60,12 +61,15 @@ Many games need no more than that. For others, add any of these functions to the
 
 | Function | Normally |
 |---|---|
+| `Cards()` | (2) `decks` full decks. A list of the cards to play with; `table` has no piles yet |
 | `CanPick(p, i)` | Follows `pick`. May card `i` of pile `p` be picked up, with all on top of it? |
 | `CanDrop(from, i, dest)` | Follows `build`, `empty` and `max` |
 | `MaxRun(from, dest)` | 999. The most cards to move at once |
 | `StockCount()` | 1. Cards turned over by a tap on the stock |
 | `CanRecycle()` | `nil`. `true` lets you go through the stock again |
 | `CanDeal()`, `StockTap()` | Whether tapping the stock does anything, and doing it. Replace both if the stock is dealt onto the columns, say |
+| `NoDeal()` | (2) What to say when the stock can't be tapped |
+| `Worth(from, i, dest, worth)` | (2) `worth`. How good a move is as a hint: over 10 is better than dealing, 80 is very good |
 | `Won()` | All cards on the foundations; without foundations, all columns and peaks empty |
 | `Moved(from, dest, n)`, `Flipped(p)`, `Dealt()`, `Recycled()` | Nothing. Called afterwards, for keeping score |
 | `Result()`, `ScoreText()` | The score. What to keep as best result, and what to show at the top |

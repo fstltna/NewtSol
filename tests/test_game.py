@@ -48,7 +48,8 @@ def piles(n): return [list(p) for p in state(n)[sym('piles')]]
 def snap(n): s = state(n); return piles(n), s[sym('score')], list(s[sym('numbers')]), s[sym('moves')]
 def call(n, m, *a): return n.ip.send(n.base, m, list(a))
 def check(n):
-    cards = sorted(c % 64 for p in piles(n) for c in p); assert cards == list(range(52)), 'cards went missing'
+    cards = sorted(c % 64 for p in piles(n) for c in p); assert cards == sorted(state(n)[sym('deck')]), 'cards went missing'
+    assert len(cards) == 104 or cards == list(range(52))
     assert state(n)[sym('score')] >= 0
     if n.live:      # what was drawn bit by bit must equal the whole board drawn anew
         sel = n.live.copy(); assert sel.tobytes() == n.paint().tobytes(), 'the board is not drawn right'
@@ -63,7 +64,7 @@ def play(n, rng, limit=160):
     for _ in range(limit):
         if state(n)[sym('over')]: break
         m = call(n, 'FindMove', None); deal = n.ip.send(n.v('gGame'), 'CanDeal', [])
-        if not m and not deal: assert 'No more' in n.v('gMessage') or len(trail) == 1, n.v('gMessage'); break
+        if not m and not deal: n.click('Hint'); assert 'No more' in n.v('gMessage'), n.v('gMessage'); break
         before = snap(n); w = m[sym('worth')] if m else 0
         if m and (w > 10 or not deal) and (w > 10 or rng.random() < .8):
             p, i, t = (m[sym(k)] for k in ('from', 'i', 'dest')); a = n.center(p, i)
@@ -76,7 +77,7 @@ def play(n, rng, limit=160):
             assert snap(n) != before, 'the hinted move did nothing'
         elif deal:
             q = n.v('gPiles')[call(n, 'Find', sym('stock'))]; n.stroke((q[sym('px')] + 20, q[sym('py')] + 20)); assert snap(n) != before
-        else: n.click('Collect') if rng.random() < .3 else None; break
+        else: n.click('Collect') if rng.random() < .3 and 'Collect' in n.buttons() else None; break
         check(n); trail.append(snap(n))
         r = rng.random()
         if r < .06: n.click('Hint'); check(n)
@@ -95,11 +96,13 @@ def play(n, rng, limit=160):
     if won: assert len(n.slips) == 1; n.click('OK', n.slips[0])
     return won
 
-rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon']
+rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon', 'Spider']
+OPTS = {'Klondike': ['Draw 1', 'Draw 3'], 'Golf': ['No', 'King'], 'Spider': ['1', '1', '2', '4']}
 SIZE = {'Klondike': [24, 0, 0, 0, 0, 0] + list(range(1, 8)), 'FreeCell': [0] * 8 + [7] * 4 + [6] * 4,
-        'Golf': [5] * 7 + [16, 1], 'TriPeaks': [1] * 28 + [23, 1], 'Yukon': [1, 6, 7, 8, 9, 10, 11] + [0] * 4}
+        'Golf': [5] * 7 + [16, 1], 'TriPeaks': [1] * 28 + [23, 1], 'Yukon': [1, 6, 7, 8, 9, 10, 11] + [0] * 4,
+        'Spider': [50] + [0] * 8 + [6] * 4 + [5] * 6}
 for size in ((320, 434), (434, 320), (480, 276)):
-    n = Newton(*size); install(n)
+    n = Newton(*size); install(n); install(n, 'NewtSolSpider')
     for g in GAMES:
         pick(n, g); assert [len(p) for p in piles(n)] == SIZE[g], (g, [len(p) for p in piles(n)])
         b = n.gbox(n.v('views')[sym('board')]); W, H = b[sym('right')] - b[sym('left')], b[sym('bottom')] - b[sym('top')]
@@ -115,10 +118,10 @@ print('layouts right')
 
 wins = {}
 for g in GAMES:
-    n = Newton(seed=rng.randrange(9999)); install(n); pick(n, g); n.paint(); wins[g] = 0
+    n = Newton(seed=rng.randrange(9999)); install(n); install(n, 'NewtSolSpider'); pick(n, g); n.paint(); wins[g] = 0
     for d in range(DEALS):
         new(n) if d else None
-        if d % 2 and g in ('Klondike', 'Golf'): new(n, 'New: ' + ('Draw 3' if g == 'Klondike' else 'King'))
+        if d and g in OPTS: new(n, 'New: ' + OPTS[g][d % len(OPTS[g])])
         n.live = None if d > 1 else n.paint()                            # comparing pictures is slow, so not always
         if n.live is None and hasattr(n, 'cv'): del n.cv
         wins[g] += play(n, rng)
@@ -148,6 +151,21 @@ mr = lambda a, b: n.ip.send(n.v('gGame'), 'MaxRun', [a, b])
 assert mr(8, 9) == 3 and not ok(8, 0, 9) and ok(8, 3, 2); state(n)[sym('piles')][1][:] = []; assert mr(8, 9) == 4 and ok(8, 0, 9)
 state(n)[sym('piles')][15][:] = []; assert mr(8, 9) == 8 and mr(8, 15) == 4
 pick(n, 'Golf'); new(n, 'New: No'); lay(n, p0=up(0, 12, 13), p1=up(1, 1, 2), p2=up(1, 11, 12), p8=up(2, 0, 1)); assert not ok(0, 0, 8) and ok(1, 0, 8)
+pick(n, 'Klondike'); install(n, 'NewtSolSpider'); pick(n, 'Spider')
+for o, k in (('1', 1), ('2', 2), ('4', 4)): new(n, 'New: ' + o); assert len({c // 13 for c in state(n)[sym('deck')]}) == k
+down = lambda s, a, b: [64 + s * 13 + r for r in range(a, b, -1)]
+full = {'p%d' % i: [64 + 12] for i in range(9, 19)}
+lay(n, **{**full, 'p0': [5] * 20, 'p9': [7] + down(2, 12, 0), 'p10': down(2, 0, -1), 'p11': down(1, 8, 6) + down(2, 6, 4)})
+can = lambda p, i: bool(n.ip.send(n.v('gGame'), 'CanPick', [p, i]))
+assert 'Collect' not in n.buttons(); assert can(11, 2) and can(11, 3) and not can(11, 1) and not can(9, 0) and ok(11, 2, 10) == False and ok(10, 0, 9)
+q = n.center(10, 0); n.stroke(q); n.stroke(q); assert len(piles(n)[1]) == 13 and piles(n)[9] == [7 + 64] and state(n)[sym('score')] == 100
+z = n.v('gPiles')[0]; z = z[sym('px')] + 9, z[sym('py')] + 9; was = snap(n)
+n.stroke(z); assert snap(n) == was and 'Fill' in n.v('gMessage'), n.v('gMessage')
+n.click('Undo'); assert piles(n)[1] == [] and len(piles(n)[9]) == 13 and state(n)[sym('score')] == 0
+n.stroke(z); assert len(piles(n)[0]) == 10 and all(p[-1] == 69 for p in piles(n)[9:]); n.click('Undo'); assert len(piles(n)[0]) == 20
+# the last suit home wins
+lay(n, **{'p%d' % i: down(2, 12, -1) for i in range(1, 8)}, p9=down(2, 12, 0), p10=down(2, 0, -1)); q = n.center(10, 0); n.stroke(q); n.stroke(q)
+assert state(n)[sym('over')] and state(n)[sym('score')] >= 590, state(n)[sym('score')]; n.run(1000); n.click('OK', n.slips[0])
 pick(n, 'Klondike'); print('rules right')
 
 # saving, coming back, and game packages coming and going
@@ -182,7 +200,7 @@ n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][
 if SHOTS:
     os.makedirs(SHOTS, exist_ok=True)
     for size, tag in (((320, 434), ''), ((434, 320), '-wide')):
-        n = Newton(*size, seed=11); install(n)
+        n = Newton(*size, seed=11); install(n); install(n, 'NewtSolSpider')
         for g in GAMES:
             pick(n, g); r = random.Random(4)
             for _ in range(14):

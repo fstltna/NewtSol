@@ -10,6 +10,14 @@
 // ---------------------------------------------------------------------
 
 DefConst('kSlRules, {
+    // the cards to play with, in any order
+    Cards: func()
+    begin
+        local deck := Array(52 * table:Either(self.decks, 1), 0);
+        for i := 0 to Length(deck) - 1 do deck[i] := i mod 52;
+        return deck;
+    end,
+
     // how many cards one tap on the stock turns over
     StockCount: func() 1,
 
@@ -26,6 +34,13 @@ DefConst('kSlRules, {
         waste := table:Find('waste);
         return waste and :CanRecycle() and table:Size(waste) > 0;
     end,
+
+    // what to say when it wouldn't
+    NoDeal: func() "The stock is used up.",
+
+    // how good a move is for a hint; worth is what the engine thinks, 0 for
+    // a move that changes nothing
+    Worth: func(from, i, dest, worth) worth,
 
     // tapping the stock: turn over some cards, or turn the waste back
     StockTap: func()

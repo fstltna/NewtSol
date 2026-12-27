@@ -1,5 +1,12 @@
 # Changes
 
+## 1.1
+
+- New game package: Spider, with 1, 2 or 4 suits
+- Game packages can choose their cards, have different rules for building and for moving runs, and judge moves for hints (`api: 2`)
+- Narrow cards are a little taller
+- Tapping a card twice prefers the more useful of several columns
+
 ## 1.0.2
 
 - The list of games shows More only when there is more than one page
