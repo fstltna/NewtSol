@@ -15,7 +15,7 @@ DEALS = int(args[0]) if args else 6
 
 def install(n, name='NewtSolYukon'):
     """installs a game package, as the Newton would; gives back how to remove it"""
-    rem = F()
+    # The Newton gives InstallScript only the part frame, gets a frame back and calls its removeScript later
     if PACKED:
         pk = newton.Package('%s/games/%s.pkg' % (ROOT, name), {}); part = pk.part; n.theirs = {id(v): v for v in pk.seen.values()}
     else:
@@ -26,8 +26,12 @@ def install(n, name='NewtSolYukon'):
         holder = F(installscript=None, removescript=None)
         for e in Parser(src).program(): ip.ev(e, Env(), (holder, holder))
         part.update(holder)
-    n.ip.call(part[sym('installscript')], [part, rem])
-    return lambda: n.ip.call(part[sym('removescript')], [rem])
+        # what NTK puts around the two scripts
+        rem = F(removescript=part[sym('removescript')]); n.ip.call(part[sym('installscript')], [part, rem])
+        return lambda: n.ip.call(rem[sym('removescript')], [rem])
+    assert set(part) >= {'installscript', 'devinstallscript', 'devremovescript', 'game'} and 'removescript' not in part, list(part)
+    rem = n.ip.send(part, 'InstallScript', [part]); assert isinstance(rem, Frame) and rem.get(sym('gameid'))
+    return lambda: n.ip.call(rem[sym('removescript')], [rem])
 
 def left_behind(n):
     """anything in the Newton's memory that belongs to a removed package; the real one would ask for it back"""

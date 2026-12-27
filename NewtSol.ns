@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.0");
+DefConst('kSlVersion, "1.0.1");
 
 // The kind of game frame this version understands.
 DefConst('kSlApi, 1);

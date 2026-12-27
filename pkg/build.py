@@ -70,9 +70,18 @@ out += "{app: kAppSymbol, text: \"NewtSol\", theForm: form,\n icon: {bits: %s, m
 package(out, 'NewtSol', 'form', 'NewtSol.pkg', ['pkgcheck.py', 'names.py'])
 
 # --- the game packages
+# The Newton calls InstallScript with the part frame alone, and keeps the frame it gives back
+# until the package goes.  NTK puts this around an auto part's own two scripts; tntk doesn't.
+WRAPPER = '''
+part.InstallScript := func(partFrame) begin
+  local removeFrame := EnsureInternal({removeScript: partFrame.devRemoveScript});
+  partFrame:devInstallScript(partFrame, removeFrame);
+  return removeFrame;
+end;
+'''
 for f in sorted(glob.glob(root + '/games/*.ns')):
     n = os.path.basename(f)[:-3]; src = clean(open(f).read())
-    src = src.replace('InstallScript :=', 'part.InstallScript :=').replace('RemoveScript :=', 'part.RemoveScript :=')
+    src = src.replace('InstallScript :=', 'part.devInstallScript :=').replace('RemoveScript :=', 'part.devRemoveScript :=') + WRAPPER
     src = re.sub(r"SetPartFrameSlot\('(\w+), (\w+)\)", r'part.\1 := \2', src)
     package("DefGlobalFn('DefConst, func(s, v) DefGlobalVar(s, v));\nlocal part := Clone({});\n" + src + DETACH + 'Detach(part);\npart\n',
             n, 'auto', 'games/%s.pkg' % n, ['pkgcheck.py'])

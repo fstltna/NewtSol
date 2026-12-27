@@ -8,7 +8,7 @@ DefConst('kGame, {
     id: 'yukon,
     api: 1,
     name: "Yukon",
-    version: "1.0",
+    version: "1.0.1",
     cols: 9,
     help: "Bring all cards to the four piles at the right, each suit from ace to king.\n\nIn the columns, build down in alternating colors. You can pick up any card that is face up, together with all cards on top of it, in whatever order they are. Only a king may go to an empty column.\n\nThere is no stock: all cards are on the table.",
 

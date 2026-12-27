@@ -1,6 +1,6 @@
 # NewtSol
 
-Version 1.0. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Version 1.0.1. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages; Yukon is included as an example.
 
@@ -73,7 +73,9 @@ This builds the application and everything in `plugins/`.
 
 `python3 tests/test_game.py` (Python 3 with Pillow) runs in a simulated Newton; with `-p` it runs the compiled packages. A robot plays every game by dragging and tapping, checking after moves that no card is lost, that the picture is right, and that Undo leads back to the first deal. It also adds and removes a game package while the program is open.
 
-**Not tested yet:** Einstein, a real Newton (including how fast it is there), and building in NTK.
+In Einstein, NewtSol has been seen to install, open and deal Klondike.
+
+**Not tested yet:** whole games and game packages in Einstein, a real Newton (including how fast it is there), and building in NTK.
 
 ## License
 

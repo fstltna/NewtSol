@@ -90,7 +90,7 @@ class Newton:
             makebinaryfromhex=lambda h, c: bytes.fromhex(h), playsound=s.sound,
             getappprefs=lambda sy, d: s.prefs, entrychangexmit=lambda *a: None,
             getroot=lambda: s.root,
-            getglobals=lambda: s.globals, ensureinternal=lambda x: x, totalclone=deep, inkoff=lambda u: None,
+            getglobals=lambda: s.globals, ensureinternal=lambda x: deep(x) if isinstance(x, (Frame, Arr)) else x, totalclone=deep, inkoff=lambda u: None,
             removeslot=lambda f, k: f.pop(k, None), strokedone=lambda u: b2(u.poll() >= len(u.path)),
             buildcontext=s.build, setvalue=lambda v, k, x: s.setvalue(v, k, x), visible=lambda v: b2(not v.get(sym('hidden'))),
             dopopup=s.dopopup, adddelayedsend=s.delay, asyncconfirm=lambda t, b, f: s.confirms.append((t, b, f)),
