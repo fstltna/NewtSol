@@ -16,11 +16,12 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.1");
+DefConst('kSlVersion, "1.2");
 
 // The newest kind of game frame this version understands.  2 added Cards,
-// NoDeal, Worth and the pile slot run.
-DefConst('kSlApi, 2);
+// NoDeal, Worth and the pile slot run; 3 added Allowed, TapPlays, Tell and
+// the build 'thirteen.
+DefConst('kSlApi, 3);
 
 // The global variable where installed game packages put their games.
 DefConst('kSlRegistry, '|NewtSolGames:fstltna|);
@@ -483,6 +484,12 @@ DefConst('kSlRules, {
     // a move that changes nothing
     Worth: func(from, i, dest, worth) worth,
 
+    // does one tap play this card, instead of choosing it?
+    TapPlays: func(p, i) table:Pile(p).tap,
+
+    // the words for a hint; nil for the engine's own
+    Tell: func(from, i, dest) nil,
+
     // tapping the stock: turn over some cards, or turn the waste back
     StockTap: func()
     begin
@@ -514,13 +521,16 @@ DefConst('kSlRules, {
     end,
 
     // may card i of pile `from`, with the cards on top of it, go to pile `dest`?
-    CanDrop: func(from, i, dest)
+    CanDrop: func(from, i, dest) :Allowed(from, i, dest),
+
+    // the normal answer to that, for games that only add to it
+    Allowed: func(from, i, dest)
     begin
         local q := table:Pile(dest);
         local n := table:Size(from) - i;
         local c := table:Card(from, i);
         local have := table:Size(dest);
-        if from = dest or n < 1 then return nil;
+        if from = dest or n < 1 or table:Covered(dest) then return nil;
         if q.max and have + n > q.max then return nil;
         if q.kind = 'foundation and n > 1 then return nil;
         if have = 0 then
@@ -1077,6 +1087,7 @@ DefConst('kSlBase, {
     // does card c go onto card t?
     //   'alt      one lower, the other color     'suit  one lower, same suit
     //   'down     one lower, any suit            'up    one higher, same suit
+    //   'thirteen  the two add up to 13
     //   'near     one higher or lower            'nearWrap  also king and ace
     Fits: func(c, t, build)
     begin
@@ -1089,6 +1100,8 @@ DefConst('kSlBase, {
         if build = 'nearWrap then return Abs(d) = 1 or Abs(d) = 12;
         if build = 'suit then return d = -1 and a = b;
         if build = 'down then return d = -1;
+        // ranks count from 0 here
+        if build = 'thirteen then return (c mod 64) mod 13 + (t mod 64) mod 13 = 11;
         return nil;
     end,
 
@@ -1432,7 +1445,7 @@ DefConst('kSlBase, {
         if k = 'foundation then t := "home";
         if k = 'cell then t := "to a cell";
         if (k = 'column or k = 'waste) and :Size(m.dest) > 0 then t := "to the" && :CardName(:Card(m.dest, :Size(m.dest) - 1));
-        self.gMessage := "Move the" && :CardName(:Card(m.from, m.i)) && t & ".";
+        self.gMessage := :Either(self.gGame:Tell(m.from, m.i, m.dest), "Move the" && :CardName(:Card(m.from, m.i)) && t & ".");
         :Refresh();
     end,
 
@@ -1545,7 +1558,7 @@ DefConst('kSlBase, {
         if sel and sel.p <> at.p then
             if self.gGame:CanDrop(sel.p, sel.i, at.p) then return :MoveCards(sel.p, sel.i, at.p);
         if at.i < 0 or not self.gGame:CanPick(at.p, at.i) then return :Refresh();
-        if self.gPiles[at.p].tap or (sel and sel.p = at.p and sel.i = at.i) then
+        if self.gGame:TapPlays(at.p, at.i) or (sel and sel.p = at.p and sel.i = at.i) then
         begin
             dest := :BestPlace(at.p, at.i);
             if dest then return :MoveCards(at.p, at.i, dest);

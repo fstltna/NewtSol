@@ -6,14 +6,14 @@ A game is one frame that says where the piles are and what the rules are. The pr
 2. Run `python3 pkg/build.py ...` as in the README. This makes `games/NewtSolYourGame.pkg`, and `games/NewtSolYourGame.f` for NTK.
 3. Install it. The game appears under **Games**.
 
-The four built-in games in `src/games.ns` are made exactly the same way, so they are examples too. `plugins/Spider.ns` is a bigger one, with rules of its own.
+The four built-in games in `src/games.ns` are made exactly the same way, so they are examples too. `plugins/Spider.ns` is a bigger one, with rules of its own, and `plugins/Pyramid.ns` removes cards in pairs: `CanDrop` allows one card on its partner, and `Moved` then takes both away.
 
 ## The frame
 
 | Slot | Meaning |
 |---|---|
 | `id` | A symbol no other game uses, such as `'yukon`. Saved games go by it |
-| `api` | `1`, or `2` if it uses anything marked (2) below. NewtSol 1.0 leaves out games marked `2` |
+| `api` | `1`, or the highest number in brackets below that it uses. NewtSol 1.1 knows (2) and 1.2 knows (3); older ones leave the game out |
 | `name`, `version`, `help` | Texts. `help` has room for about 14 lines |
 | `cols` | How many cards fit side by side; sets the size of the cards |
 | `options` | Optional: up to a few texts, shown under **New**. The rules find the number of the chosen one, from 0, in `opt` |
@@ -28,7 +28,7 @@ Piles are numbered from 0 in the order of the list, and dealt in that order. Lat
 
 | Slot | Meaning |
 |---|---|
-| `kind` | `'column`, `'foundation`, `'cell`, `'stock`, `'waste` or `'peak` |
+| `kind` | `'column`, `'foundation`, `'cell`, `'stock`, `'waste`, `'peak` or `'discard` (cards out of the game) |
 | `x` | Place, in half cards: 0, 2, 4 are side by side |
 | `y` | Place, in quarter cards: 4 is one card lower |
 | `fan` | `'down` shows all cards, `'right` the last three; without it only the top one shows |
@@ -50,6 +50,7 @@ Piles are numbered from 0 in the order of the list, and dealt in that order. Lat
 | `'suit` | One lower, the same suit |
 | `'down` | One lower, any suit |
 | `'up` | One higher, the same suit (foundations) |
+| `'thirteen` | (3) The two ranks add up to 13 |
 | `'near` | One higher or lower |
 | `'nearWrap` | The same, and king and ace join |
 
@@ -64,6 +65,9 @@ Many games need no more than that. For others, add any of these functions to the
 | `Cards()` | (2) `decks` full decks. A list of the cards to play with; `table` has no piles yet |
 | `CanPick(p, i)` | Follows `pick`. May card `i` of pile `p` be picked up, with all on top of it? |
 | `CanDrop(from, i, dest)` | Follows `build`, `empty` and `max` |
+| `Allowed(from, i, dest)` | (3) Don't replace this one: call it as `:Allowed(...)` in your own `CanDrop` for the normal answer |
+| `TapPlays(p, i)` | (3) Follows `tap` |
+| `Tell(from, i, dest)` | (3) `nil`. Words for a hint, such as "Pair the 5 of spades with the 8 of hearts." |
 | `MaxRun(from, dest)` | 999. The most cards to move at once |
 | `StockCount()` | 1. Cards turned over by a tap on the stock |
 | `CanRecycle()` | `nil`. `true` lets you go through the stock again |
@@ -84,6 +88,7 @@ Call these on `table`:
 |---|---|
 | `table:Count()`, `table:Pile(p)`, `table:Find('stock)` | Number of piles; the frame of one; the first of a kind |
 | `table:Size(p)`, `table:Card(p, i)`, `table:IsUp(p, i)` | Cards in a pile; one of them, 0 at the bottom; is it face up? |
+| `table:CardName(c)` | "queen of hearts" |
 | `table:Rank(c)`, `table:Suit(c)`, `table:IsRed(c)` | 1 to 13; 0 clubs, 1 diamonds, 2 spades, 3 hearts |
 | `table:Fits(c, t, build)`, `table:FitsEmpty(c, what)`, `table:IsRun(p, i)`, `table:Covered(p)` | The checks used by the normal rules |
 | `table:Score()`, `table:Moves()`, `table:DeckSize()` | |

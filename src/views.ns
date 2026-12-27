@@ -16,11 +16,12 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.1");
+DefConst('kSlVersion, "1.2");
 
 // The newest kind of game frame this version understands.  2 added Cards,
-// NoDeal, Worth and the pile slot run.
-DefConst('kSlApi, 2);
+// NoDeal, Worth and the pile slot run; 3 added Allowed, TapPlays, Tell and
+// the build 'thirteen.
+DefConst('kSlApi, 3);
 
 // The global variable where installed game packages put their games.
 DefConst('kSlRegistry, '|NewtSolGames:fstltna|);

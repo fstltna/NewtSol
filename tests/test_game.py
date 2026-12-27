@@ -96,13 +96,13 @@ def play(n, rng, limit=160):
     if won: assert len(n.slips) == 1; n.click('OK', n.slips[0])
     return won
 
-rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon', 'Spider']
-OPTS = {'Klondike': ['Draw 1', 'Draw 3'], 'Golf': ['No', 'King'], 'Spider': ['1', '1', '2', '4']}
+rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon', 'Spider', 'Pyramid']
+OPTS = {'Klondike': ['Draw 1', 'Draw 3'], 'Golf': ['No', 'King'], 'Spider': ['1', '1', '2', '4'], 'Pyramid': ['3', 'Once']}
 SIZE = {'Klondike': [24, 0, 0, 0, 0, 0] + list(range(1, 8)), 'FreeCell': [0] * 8 + [7] * 4 + [6] * 4,
         'Golf': [5] * 7 + [16, 1], 'TriPeaks': [1] * 28 + [23, 1], 'Yukon': [1, 6, 7, 8, 9, 10, 11] + [0] * 4,
-        'Spider': [50] + [0] * 8 + [6] * 4 + [5] * 6}
+        'Spider': [50] + [0] * 8 + [6] * 4 + [5] * 6, 'Pyramid': [1] * 28 + [24, 0, 0]}
 for size in ((320, 434), (434, 320), (480, 276)):
-    n = Newton(*size); install(n); install(n, 'NewtSolSpider')
+    n = Newton(*size); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
     for g in GAMES:
         pick(n, g); assert [len(p) for p in piles(n)] == SIZE[g], (g, [len(p) for p in piles(n)])
         b = n.gbox(n.v('views')[sym('board')]); W, H = b[sym('right')] - b[sym('left')], b[sym('bottom')] - b[sym('top')]
@@ -110,7 +110,7 @@ for size in ((320, 434), (434, 320), (480, 276)):
             x, y = q[sym('px')], q[sym('py')]; assert x >= 1 and y >= 1 and x + n.v('gCw') <= W - 1 and y + n.v('gCh') <= H - 1, (g, size, x, y)
         # no two piles touch unless one covers the other
         spots = [(q[sym('px')], q[sym('py')], q.get(sym('kind'))) for q in n.v('gPiles')]
-        if g != 'TriPeaks':
+        if g not in ('TriPeaks', 'Pyramid'):
             for i, a in enumerate(spots):
                 for c in spots[:i]: assert abs(a[0] - c[0]) >= n.v('gCw') or abs(a[1] - c[1]) >= n.v('gCh'), (g, size, a, c)
         check(n)
@@ -118,7 +118,7 @@ print('layouts right')
 
 wins = {}
 for g in GAMES:
-    n = Newton(seed=rng.randrange(9999)); install(n); install(n, 'NewtSolSpider'); pick(n, g); n.paint(); wins[g] = 0
+    n = Newton(seed=rng.randrange(9999)); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid'); pick(n, g); n.paint(); wins[g] = 0
     for d in range(DEALS):
         new(n) if d else None
         if d and g in OPTS: new(n, 'New: ' + OPTS[g][d % len(OPTS[g])])
@@ -166,6 +166,20 @@ n.stroke(z); assert len(piles(n)[0]) == 10 and all(p[-1] == 69 for p in piles(n)
 # the last suit home wins
 lay(n, **{'p%d' % i: down(2, 12, -1) for i in range(1, 8)}, p9=down(2, 12, 0), p10=down(2, 0, -1)); q = n.center(10, 0); n.stroke(q); n.stroke(q)
 assert state(n)[sym('over')] and state(n)[sym('score')] >= 590, state(n)[sym('score')]; n.run(1000); n.click('OK', n.slips[0])
+install(n, 'NewtSolPyramid'); pick(n, 'Pyramid'); r = lambda x, s=0: [64 + s * 13 + x - 1]
+lay(n, p0=r(5), p1=r(8), p3=r(13), p4=r(6), p5=r(7), p28=[1, 2], p29=r(9) + r(7)); tap = lambda p: n.stroke(n.center(p, 0))
+assert not ok(0, 0, 1) and ok(4, 0, 5) and ok(4, 0, 29) and not ok(4, 0, 3) and not ok(3, 0, 4) and ok(3, 0, 30) and not ok(4, 0, 30)
+n.click('Hint'); assert n.v('gMessage') == 'Remove the king of clubs.', n.v('gMessage')
+tap(3); assert piles(n)[3] == [] and piles(n)[30] == r(13)                      # a king with one tap
+n.click('Hint'); assert n.v('gMessage').startswith('Pair the 6 of clubs with the 7'), n.v('gMessage')
+tap(4); tap(5); assert piles(n)[4] == piles(n)[5] == [] and len(piles(n)[30]) == 3 and piles(n)[29] == r(9) + r(7)   # tap, tap
+n.click('Undo'); assert piles(n)[4] == r(6) and piles(n)[5] == r(7) and len(piles(n)[30]) == 1
+a = n.center(4, 0); b = n.center(29, 1); n.stroke(a, (a[0] + 9, a[1]), b, b); assert piles(n)[29] == r(9) and piles(n)[4] == []        # drag
+lay(n, p0=r(4), p28=[], p29=r(9)); n.stroke(n.center(0, 0)); n.stroke(n.center(0, 0)); assert state(n)[sym('over')]; n.run(1000); n.click('OK', n.slips[0])
+assert n.v('gStats')[sym('pyramid')][sym('best')] == 0
+new(n, 'New: 3'); z = n.v('gPiles')[28]; z = z[sym('px')] + 9, z[sym('py')] + 9
+for k in range(24 * 3 + 2): n.stroke(z)
+assert piles(n)[28] == [] and len(piles(n)[29]) == 24; was = snap(n); n.stroke(z); assert snap(n) == was and 'used up' in n.v('gMessage')
 pick(n, 'Klondike'); print('rules right')
 
 # saving, coming back, and game packages coming and going
@@ -200,7 +214,7 @@ n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][
 if SHOTS:
     os.makedirs(SHOTS, exist_ok=True)
     for size, tag in (((320, 434), ''), ((434, 320), '-wide')):
-        n = Newton(*size, seed=11); install(n); install(n, 'NewtSolSpider')
+        n = Newton(*size, seed=11); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
         for g in GAMES:
             pick(n, g); r = random.Random(4)
             for _ in range(14):

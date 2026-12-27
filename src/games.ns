@@ -42,6 +42,12 @@ DefConst('kSlRules, {
     // a move that changes nothing
     Worth: func(from, i, dest, worth) worth,
 
+    // does one tap play this card, instead of choosing it?
+    TapPlays: func(p, i) table:Pile(p).tap,
+
+    // the words for a hint; nil for the engine's own
+    Tell: func(from, i, dest) nil,
+
     // tapping the stock: turn over some cards, or turn the waste back
     StockTap: func()
     begin
@@ -73,13 +79,16 @@ DefConst('kSlRules, {
     end,
 
     // may card i of pile `from`, with the cards on top of it, go to pile `dest`?
-    CanDrop: func(from, i, dest)
+    CanDrop: func(from, i, dest) :Allowed(from, i, dest),
+
+    // the normal answer to that, for games that only add to it
+    Allowed: func(from, i, dest)
     begin
         local q := table:Pile(dest);
         local n := table:Size(from) - i;
         local c := table:Card(from, i);
         local have := table:Size(dest);
-        if from = dest or n < 1 then return nil;
+        if from = dest or n < 1 or table:Covered(dest) then return nil;
         if q.max and have + n > q.max then return nil;
         if q.kind = 'foundation and n > 1 then return nil;
         if have = 0 then

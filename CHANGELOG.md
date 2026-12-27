@@ -1,5 +1,10 @@
 # Changes
 
+## 1.2
+
+- New game package: Pyramid
+- Game packages can remove cards in pairs, let some cards be played with one tap, and word their own hints (`api: 3`)
+
 ## 1.1
 
 - New game package: Spider, with 1, 2 or 4 suits
