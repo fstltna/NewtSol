@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.2");
+DefConst('kSlVersion, "1.3");
 
 // The newest kind of game frame this version understands.  2 added Cards,
 // NoDeal, Worth and the pile slot run; 3 added Allowed, TapPlays, Tell and
@@ -40,13 +40,17 @@ DefConst('kSlLineStyle,   {penSize: 1, penPattern: vfBlack});
 // 2 is modeXor: drawing it twice takes it away again
 DefConst('kSlDragStyle,   {penSize: 2, penPattern: vfBlack, fillPattern: vfNone, transferMode: 2});
 
+// how wide the words on the buttons are, in the button font
+DefConst('kSlBtnWidths, [35, 20, 27, 24, 28, 36]);
+
 DefConst('kSlRows, 8);               // rows in the list of games
 
 DefConst('kSlRankNames, ["ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"]);
 DefConst('kSlSuitNames, ["clubs", "diamonds", "spades", "hearts"]);
 
-DefConst('kSlHelpText,
-    "Drag a card to where it should go. Or tap it, then tap where it should go. Tapping it twice sends it to the best place.\n\nTap the stock to turn over cards.\n\nGames: choose a game. Each keeps its place until you come back.\nNew: a new deal, or the same one again.\nUndo: take back moves, right to the start.\nHint: shows a move.\nCollect: sends home every card that can go.");
+DefConst('kSlHelpPages, [
+    "Drag a card to where it should go. Or tap it, then tap where it should go. Tapping it twice sends it to the best place.\n\nIn some games one tap plays a card.\n\nTap the stock to turn over cards.",
+    "Games: choose a game. Each keeps its place until you come back.\n\nNew: a new deal, or the same one again.\n\nUndo: take back moves, right to the start.\n\nHint: shows a move.\n\nRules: how to play this game.\n\nCollect: sends home every card that can go. Not every game has it."]);
 
 DefConst('kSlAboutText,
     "Version " & kSlVersion & "\nKlondike, FreeCell, Golf and TriPeaks, with room for more: install a game package and it appears under Games.\n\n(C) 2026 - Marisa Giancarla\ninfo@newtoncity.org\nhttps://newtoncity.org");
@@ -94,7 +98,9 @@ DefConst('kSlBtn0, {_proto: kSlButton, slot: 0, cmd: 'games,   text: "Games"});
 DefConst('kSlBtn1, {_proto: kSlButton, slot: 1, cmd: 'newDeal, text: "New"});
 DefConst('kSlBtn2, {_proto: kSlButton, slot: 2, cmd: 'undo,    text: "Undo"});
 DefConst('kSlBtn3, {_proto: kSlButton, slot: 3, cmd: 'hint,    text: "Hint"});
-DefConst('kSlBtn4, {_proto: kSlButton, slot: 4, cmd: 'collect, text: "Collect"});
+DefConst('kSlBtn4, {_proto: kSlButton, slot: 4, cmd: 'rules,   text: "Rules"});
+// last, because games without foundations hide it
+DefConst('kSlBtn5, {_proto: kSlButton, slot: 5, cmd: 'collect, text: "Collect"});
 
 // The standard "i" button in the lower left corner
 DefConst('kSlInfoButton, {
@@ -786,7 +792,7 @@ DefConst('kSlBase, {
     ReorientToScreen: ROM_DefRotateFunc,
 
     stepChildren: [kSlStatusView, kSlBoardView, kSlMessageView, kSlInfoButton,
-                   kSlBtn0, kSlBtn1, kSlBtn2, kSlBtn3, kSlBtn4, kSlCloseBox],
+                   kSlBtn0, kSlBtn1, kSlBtn2, kSlBtn3, kSlBtn4, kSlBtn5, kSlCloseBox],
 
     // ---------------- view lifecycle ----------------
 
@@ -843,10 +849,15 @@ DefConst('kSlBase, {
         local w := vb.right - vb.left;
         local h := vb.bottom - vb.top;
         local btnTop := h - 23;
-        local btns := Array(5, nil);
-        local step := Min((w - 56) div 5, 62);
-        local left := (w - step * 5) div 2 + 2;
-        for i := 0 to 4 do btns[i] := RelBounds(left + i * step, btnTop + 1, step - 6, 14);
+        local btns := Array(6, nil);
+        // the words take 170, the gaps 4 each; the rest is shared out
+        local more := Min((w - 56 - 170 - 20) div 6, 24);
+        local left := (w - 170 - 20 - more * 6) div 2 + 1;
+        for i := 0 to 5 do
+        begin
+            btns[i] := RelBounds(left, btnTop + 1, kSlBtnWidths[i] + more, 14);
+            left := left + kSlBtnWidths[i] + more + 4;
+        end;
         return {btnTop: btnTop, btns: btns,
                 status: RelBounds(4, 4, w - 8, 15),
                 board: RelBounds(4, 20, w - 8, btnTop - 38),
@@ -1458,6 +1469,7 @@ DefConst('kSlBase, {
         if cmd = 'newDeal then return :NewMenu(button);
         if cmd = 'undo then return :Undo();
         if cmd = 'hint then return :Hint();
+        if cmd = 'rules then return :ShowRules();
         if cmd = 'collect then return :Collect();
     end,
 
@@ -1896,8 +1908,43 @@ DefConst('kSlBase, {
         v:DrawShape(lines, kSlLineStyle);
     end,
 
-    ShowHelp: func()
-        :ShowPages(self.gGame.name, [self.gGame.help, kSlHelpText]),
+    ShowHelp: func() :ShowPages("How to use NewtSol", kSlHelpPages),
+
+    ShowRules: func()
+        :ShowPages(self.gGame.name && "rules", :PagesOf(:Either(self.gGame.help, "This game came without rules."))),
+
+    // cut a text into pages between its paragraphs, so that long rules fit
+    PagesOf: func(t)
+    begin
+        local pages := Array(0, nil);
+        local page := "";
+        local lines := 0;
+        local from := 0;
+        local at, part, n;
+        while from < StrLen(t) do
+        begin
+            at := StrPos(t, "\n\n", from);
+            if not at then at := StrLen(t);
+            part := SubStr(t, from, at - from);
+            n := StrLen(part) div 44 + 1;           // about 44 letters to a line
+            if lines > 0 and lines + 1 + n > 13 then
+            begin
+                AddArraySlot(pages, page);
+                page := "";
+                lines := 0;
+            end;
+            if lines > 0 then
+            begin
+                page := page & "\n\n";
+                lines := lines + 1;
+            end;
+            page := page & part;
+            lines := lines + n;
+            from := at + 2;
+        end;
+        AddArraySlot(pages, page);
+        return pages;
+    end,
 
     ShowWin: func(s)
     begin

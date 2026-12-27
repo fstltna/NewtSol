@@ -30,7 +30,7 @@ DefConst('kSlBase, {
     ReorientToScreen: ROM_DefRotateFunc,
 
     stepChildren: [kSlStatusView, kSlBoardView, kSlMessageView, kSlInfoButton,
-                   kSlBtn0, kSlBtn1, kSlBtn2, kSlBtn3, kSlBtn4, kSlCloseBox],
+                   kSlBtn0, kSlBtn1, kSlBtn2, kSlBtn3, kSlBtn4, kSlBtn5, kSlCloseBox],
 
     // ---------------- view lifecycle ----------------
 
@@ -87,10 +87,15 @@ DefConst('kSlBase, {
         local w := vb.right - vb.left;
         local h := vb.bottom - vb.top;
         local btnTop := h - 23;
-        local btns := Array(5, nil);
-        local step := Min((w - 56) div 5, 62);
-        local left := (w - step * 5) div 2 + 2;
-        for i := 0 to 4 do btns[i] := RelBounds(left + i * step, btnTop + 1, step - 6, 14);
+        local btns := Array(6, nil);
+        // the words take 170, the gaps 4 each; the rest is shared out
+        local more := Min((w - 56 - 170 - 20) div 6, 24);
+        local left := (w - 170 - 20 - more * 6) div 2 + 1;
+        for i := 0 to 5 do
+        begin
+            btns[i] := RelBounds(left, btnTop + 1, kSlBtnWidths[i] + more, 14);
+            left := left + kSlBtnWidths[i] + more + 4;
+        end;
         return {btnTop: btnTop, btns: btns,
                 status: RelBounds(4, 4, w - 8, 15),
                 board: RelBounds(4, 20, w - 8, btnTop - 38),
@@ -702,6 +707,7 @@ DefConst('kSlBase, {
         if cmd = 'newDeal then return :NewMenu(button);
         if cmd = 'undo then return :Undo();
         if cmd = 'hint then return :Hint();
+        if cmd = 'rules then return :ShowRules();
         if cmd = 'collect then return :Collect();
     end,
 
@@ -1140,8 +1146,43 @@ DefConst('kSlBase, {
         v:DrawShape(lines, kSlLineStyle);
     end,
 
-    ShowHelp: func()
-        :ShowPages(self.gGame.name, [self.gGame.help, kSlHelpText]),
+    ShowHelp: func() :ShowPages("How to use NewtSol", kSlHelpPages),
+
+    ShowRules: func()
+        :ShowPages(self.gGame.name && "rules", :PagesOf(:Either(self.gGame.help, "This game came without rules."))),
+
+    // cut a text into pages between its paragraphs, so that long rules fit
+    PagesOf: func(t)
+    begin
+        local pages := Array(0, nil);
+        local page := "";
+        local lines := 0;
+        local from := 0;
+        local at, part, n;
+        while from < StrLen(t) do
+        begin
+            at := StrPos(t, "\n\n", from);
+            if not at then at := StrLen(t);
+            part := SubStr(t, from, at - from);
+            n := StrLen(part) div 44 + 1;           // about 44 letters to a line
+            if lines > 0 and lines + 1 + n > 13 then
+            begin
+                AddArraySlot(pages, page);
+                page := "";
+                lines := 0;
+            end;
+            if lines > 0 then
+            begin
+                page := page & "\n\n";
+                lines := lines + 1;
+            end;
+            page := page & part;
+            lines := lines + n;
+            from := at + 2;
+        end;
+        AddArraySlot(pages, page);
+        return pages;
+    end,
 
     ShowWin: func(s)
     begin

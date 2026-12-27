@@ -14,7 +14,8 @@ The four built-in games in `src/games.ns` are made exactly the same way, so they
 |---|---|
 | `id` | A symbol no other game uses, such as `'yukon`. Saved games go by it |
 | `api` | `1`, or the highest number in brackets below that it uses. NewtSol 1.1 knows (2) and 1.2 knows (3); older ones leave the game out |
-| `name`, `version`, `help` | Texts. `help` has room for about 14 lines |
+| `name`, `version` | Texts |
+| `help` | The rules, shown by the **Rules** button. Put an empty line (`\n\n`) between paragraphs; long rules are split into pages there, so keep a paragraph under about 10 lines |
 | `cols` | How many cards fit side by side; sets the size of the cards |
 | `options` | Optional: up to a few texts, shown under **New**. The rules find the number of the chosen one, from 0, in `opt` |
 | `best` | Optional: `'high` or `'low`, whether a high or low result is better |

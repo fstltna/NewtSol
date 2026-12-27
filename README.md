@@ -1,6 +1,6 @@
 # NewtSol
 
-Version 1.2. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Version 1.3. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages. Spider, Pyramid and Yukon are included.
 
@@ -21,7 +21,8 @@ Drag a card to where it should go. Or tap it, then tap where it should go. Tappi
 | Undo | Takes back moves, right to the start |
 | Hint | Shows a move |
 | Collect | Sends home every card that can go |
-| i | About, and help for the game on the table |
+| Rules | How to play the game on the table |
+| i | About, and how to use NewtSol |
 
 A deal counts as played when you win it, or when you start another after moving a card.
 
@@ -73,7 +74,7 @@ This builds the application and everything in `plugins/`.
 
 `python3 tests/test_game.py` (Python 3 with Pillow) runs in a simulated Newton; with `-p` it runs the compiled packages. A robot plays every game by dragging and tapping, checking after moves that no card is lost, that the picture is right, and that Undo leads back to the first deal. It also adds and removes a game package while the program is open.
 
-In Einstein, installing and opening NewtSol works, and so does installing Yukon, removing it while it's on the table (Klondike takes its place) and putting it back (the game goes on where it was). Spider has been played there from start to finish.
+In Einstein, installing and opening NewtSol works, and so does installing Yukon, removing it while it's on the table (Klondike takes its place) and putting it back (the game goes on where it was). Spider has been played there from start to finish, and Pyramid works too.
 
 **Not tested yet:** whole games of the others in Einstein, a real Newton (including how fast it is there), and building in NTK.
 

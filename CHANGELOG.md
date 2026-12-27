@@ -1,5 +1,11 @@
 # Changes
 
+## 1.3
+
+- New Rules button: how to play the game on the table. It works with every game package, old ones too
+- Long rules are split into pages
+- Help under the i button is now about using NewtSol
+
 ## 1.2
 
 - New game package: Pyramid

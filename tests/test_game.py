@@ -200,6 +200,17 @@ print('saving and packages right')
 # the windows
 n = Newton(); info = next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1])
 n.ip.send(info, 'DoInfoHelp', []); n.click('Next', n.slips[0]); n.click('OK', n.slips[0]); assert not n.slips
+install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
+squash = lambda t: ' '.join(t.split())
+for g in GAMES:                                                          # each game's own rules, all of them
+    pick(n, g); n.click('Rules'); s = n.slips[0]; full = ''; pages = 0
+    assert n.ip.get(s[sym('kids')][0], sym('text')) == g + ' rules'
+    while n.slips:
+        t = n.ip.get(s[sym('kids')][1], sym('text')); full += ' ' + t; pages += 1
+        assert sum(len(l) // 44 + 1 for l in t.replace('\r', '\n').split('\n')) <= 13, (g, t)
+        n.click('Next' if any(n.ip.get(k, sym('text')) == 'Next' for k in s[sym('kids')]) else 'OK', s)
+    assert squash(full) == squash(n.v('gGame')[P][sym('help')]), g
+    print(' ', g, pages, 'page(s) of rules')
 n.ip.send(info, 'DoInfoAbout', []); n.click('OK', n.slips[0]); assert not n.slips
 n.click('Games')
 try: n.kid(n.slips[0], 'More')
@@ -209,7 +220,7 @@ n.click('Cancel', n.slips[0])
 # with nine more games there is a second page
 reg = n.globals.setdefault(sym('NewtSolGames:fstltna'), F())
 for i in range(9): reg[sym('extra%d' % i)] = Frame({**n.ip.get(n.v('gGame'), P), sym('id'): sym('extra%d' % i), sym('name'): 'Extra %d' % i})
-n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][sym('name')] == 'Extra 5', n.v('gGame')[P][sym('name')]
+n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][sym('name')] == 'Extra 2', n.v('gGame')[P][sym('name')]
 
 if SHOTS:
     os.makedirs(SHOTS, exist_ok=True)
@@ -223,5 +234,5 @@ if SHOTS:
                 elif deal: call(n, 'Tapped', F(p=call(n, 'Find', sym('stock')), i=0))
             n.click('Hint'); n.shot('%s/%s%s.png' % (SHOTS, g, tag))
         n.click('Games'); n.shot('%s/list%s.png' % (SHOTS, tag)); n.click('Cancel', n.slips[0])
-        n.ip.send(next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1]), 'DoInfoHelp', []); n.shot('%s/help%s.png' % (SHOTS, tag))
+        n.ip.send(next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1]), 'DoInfoHelp', []); n.shot('%s/help%s.png' % (SHOTS, tag)); n.click('Rules'); n.shot('%s/rules%s.png' % (SHOTS, tag))
 print('all passed')

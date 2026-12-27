@@ -16,7 +16,7 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.2");
+DefConst('kSlVersion, "1.3");
 
 // The newest kind of game frame this version understands.  2 added Cards,
 // NoDeal, Worth and the pile slot run; 3 added Allowed, TapPlays, Tell and
@@ -40,13 +40,17 @@ DefConst('kSlLineStyle,   {penSize: 1, penPattern: vfBlack});
 // 2 is modeXor: drawing it twice takes it away again
 DefConst('kSlDragStyle,   {penSize: 2, penPattern: vfBlack, fillPattern: vfNone, transferMode: 2});
 
+// how wide the words on the buttons are, in the button font
+DefConst('kSlBtnWidths, [35, 20, 27, 24, 28, 36]);
+
 DefConst('kSlRows, 8);               // rows in the list of games
 
 DefConst('kSlRankNames, ["ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"]);
 DefConst('kSlSuitNames, ["clubs", "diamonds", "spades", "hearts"]);
 
-DefConst('kSlHelpText,
-    "Drag a card to where it should go. Or tap it, then tap where it should go. Tapping it twice sends it to the best place.\n\nTap the stock to turn over cards.\n\nGames: choose a game. Each keeps its place until you come back.\nNew: a new deal, or the same one again.\nUndo: take back moves, right to the start.\nHint: shows a move.\nCollect: sends home every card that can go.");
+DefConst('kSlHelpPages, [
+    "Drag a card to where it should go. Or tap it, then tap where it should go. Tapping it twice sends it to the best place.\n\nIn some games one tap plays a card.\n\nTap the stock to turn over cards.",
+    "Games: choose a game. Each keeps its place until you come back.\n\nNew: a new deal, or the same one again.\n\nUndo: take back moves, right to the start.\n\nHint: shows a move.\n\nRules: how to play this game.\n\nCollect: sends home every card that can go. Not every game has it."]);
 
 DefConst('kSlAboutText,
     "Version " & kSlVersion & "\nKlondike, FreeCell, Golf and TriPeaks, with room for more: install a game package and it appears under Games.\n\n(C) 2026 - Marisa Giancarla\ninfo@newtoncity.org\nhttps://newtoncity.org");
@@ -94,7 +98,9 @@ DefConst('kSlBtn0, {_proto: kSlButton, slot: 0, cmd: 'games,   text: "Games"});
 DefConst('kSlBtn1, {_proto: kSlButton, slot: 1, cmd: 'newDeal, text: "New"});
 DefConst('kSlBtn2, {_proto: kSlButton, slot: 2, cmd: 'undo,    text: "Undo"});
 DefConst('kSlBtn3, {_proto: kSlButton, slot: 3, cmd: 'hint,    text: "Hint"});
-DefConst('kSlBtn4, {_proto: kSlButton, slot: 4, cmd: 'collect, text: "Collect"});
+DefConst('kSlBtn4, {_proto: kSlButton, slot: 4, cmd: 'rules,   text: "Rules"});
+// last, because games without foundations hide it
+DefConst('kSlBtn5, {_proto: kSlButton, slot: 5, cmd: 'collect, text: "Collect"});
 
 // The standard "i" button in the lower left corner
 DefConst('kSlInfoButton, {
