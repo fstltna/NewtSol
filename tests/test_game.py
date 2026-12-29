@@ -54,8 +54,15 @@ def check(n):
     if n.live:      # what was drawn bit by bit must equal the whole board drawn anew
         sel = n.live.copy(); assert sel.tobytes() == n.paint().tobytes(), 'the board is not drawn right'
 def pick(n, name):
-    n.click('Games'); rows = [n.ip.get(k, sym('text')) for k in n.slips[-1][sym('kids')] if n.ip.lookup(k, sym('row'), False)[1]]
-    n.row(next(i for i, r in enumerate(rows) if r.startswith(name))); assert not n.slips; return rows
+    """chooses a game from the list, turning the page if needed; gives back all its lines"""
+    n.click('Games'); slip = n.slips[-1]; rows = []
+    page = lambda: [n.ip.get(k, sym('text')) for k in slip[sym('kids')] if n.ip.lookup(k, sym('row'), False)[1]]
+    for _ in range(3):
+        rows += page()
+        at = [i for i, x in enumerate(page()) if x.startswith(name)]
+        if at: n.row(at[0]); assert not n.slips; return rows
+        n.click('More', slip)
+    raise AssertionError(name + ' is not in the list')
 def new(n, item='New'): n.click('New'); n.pick(item); check(n)
 
 def play(n, rng, limit=160):
@@ -70,7 +77,7 @@ def play(n, rng, limit=160):
             p, i, t = (m[sym(k)] for k in ('from', 'i', 'dest')); a = n.center(p, i)
             q = n.v('gPiles')[t]; b = q[sym('px')] + 12, q[sym('py')] + 9
             how = rng.randrange(3)
-            if n.v('gPiles')[p].get(sym('tap')): n.stroke(a)
+            if n.ip.send(n.v('gGame'), 'TapPlays', [p, i]): n.stroke(a)
             elif how == 0: n.stroke(a, (a[0] + 9, a[1] + 9), b, b)       # drag
             elif how == 1: n.stroke(a); check(n); n.stroke(b)            # tap, tap
             else: n.stroke(a); n.stroke(a)                               # tap twice
@@ -96,13 +103,18 @@ def play(n, rng, limit=160):
     if won: assert len(n.slips) == 1; n.click('OK', n.slips[0])
     return won
 
-rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks', 'Yukon', 'Spider', 'Pyramid']
-OPTS = {'Klondike': ['Draw 1', 'Draw 3'], 'Golf': ['No', 'King'], 'Spider': ['1', '1', '2', '4'], 'Pyramid': ['3', 'Once']}
+def install_all(n):
+    for g in ADDED: install(n, 'NewtSol' + g.replace(' ', ''))
+ADDED = ['Yukon', 'Spider', 'Pyramid', 'Aces Up', 'Scorpion']
+rng = random.Random(5); GAMES = ['Klondike', 'FreeCell', 'Golf', 'TriPeaks'] + ADDED
+OPTS = {'Klondike': ['Draw 1', 'Draw 3'], 'Golf': ['No', 'King'], 'Spider': ['1', '1', '2', '4'], 'Pyramid': ['3', 'Once'],
+        'FreeCell': ['FreeCell', 'Baker'], 'Yukon': ['Yukon', 'Russian']}
 SIZE = {'Klondike': [24, 0, 0, 0, 0, 0] + list(range(1, 8)), 'FreeCell': [0] * 8 + [7] * 4 + [6] * 4,
         'Golf': [5] * 7 + [16, 1], 'TriPeaks': [1] * 28 + [23, 1], 'Yukon': [1, 6, 7, 8, 9, 10, 11] + [0] * 4,
-        'Spider': [50] + [0] * 8 + [6] * 4 + [5] * 6, 'Pyramid': [1] * 28 + [24, 0, 0]}
+        'Spider': [50] + [0] * 8 + [6] * 4 + [5] * 6, 'Pyramid': [1] * 28 + [24, 0, 0],
+        'Aces Up': [48, 1, 1, 1, 1, 0], 'Scorpion': [3, 0, 0, 0, 0] + [7] * 7}
 for size in ((320, 434), (434, 320), (480, 276)):
-    n = Newton(*size); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
+    n = Newton(*size); install_all(n)
     for g in GAMES:
         pick(n, g); assert [len(p) for p in piles(n)] == SIZE[g], (g, [len(p) for p in piles(n)])
         b = n.gbox(n.v('views')[sym('board')]); W, H = b[sym('right')] - b[sym('left')], b[sym('bottom')] - b[sym('top')]
@@ -118,7 +130,7 @@ print('layouts right')
 
 wins = {}
 for g in GAMES:
-    n = Newton(seed=rng.randrange(9999)); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid'); pick(n, g); n.paint(); wins[g] = 0
+    n = Newton(seed=rng.randrange(9999)); install_all(n); pick(n, g); n.paint(); wins[g] = 0
     for d in range(DEALS):
         new(n) if d else None
         if d and g in OPTS: new(n, 'New: ' + OPTS[g][d % len(OPTS[g])])
@@ -126,7 +138,7 @@ for g in GAMES:
         if n.live is None and hasattr(n, 'cv'): del n.cv
         wins[g] += play(n, rng)
     deck = list(state(n)[sym('deck')]); new(n, 'Same'); assert list(state(n)[sym('deck')]) == deck
-    s = n.v('gStats').get(sym(g.lower())); assert (s[sym('won')] if s else 0) == wins[g], (s, wins)
+    s = n.v('gStats').get(sym(g.lower().replace(' ', ''))); assert (s[sym('won')] if s else 0) == wins[g], (s, wins)
 print('robot wins of', DEALS, wins)
 
 # a nearly finished Klondike: collect, win, statistics
@@ -180,6 +192,28 @@ assert n.v('gStats')[sym('pyramid')][sym('best')] == 0
 new(n, 'New: 3'); z = n.v('gPiles')[28]; z = z[sym('px')] + 9, z[sym('py')] + 9
 for k in range(24 * 3 + 2): n.stroke(z)
 assert piles(n)[28] == [] and len(piles(n)[29]) == 24; was = snap(n); n.stroke(z); assert snap(n) == was and 'used up' in n.v('gMessage')
+install(n, 'NewtSolAcesUp'); pick(n, 'Aces Up')
+lay(n, p0=[4] * 8, p1=r(5), p2=r(9, 1) + r(9), p3=r(1), p4=r(13, 2)); w = [n.center(p, len(piles(n)[p]) - 1) for p in range(5)]
+assert ok(1, 0, 5) and ok(2, 1, 5) and not ok(3, 0, 5) and not ok(4, 0, 5) and not ok(1, 0, 3)
+n.click('Hint'); assert n.v('gMessage').startswith('Discard the'), n.v('gMessage')
+n.stroke(w[1]); assert piles(n)[1] == [] and piles(n)[5] == r(5)                 # the only card of a column, with one tap
+assert ok(2, 1, 1); n.stroke(w[2]); assert piles(n)[2] == r(9, 1); n.stroke(w[4]); n.stroke(w[1]); assert piles(n)[1] == r(13, 2)
+n.stroke(w[0]); assert len(piles(n)[0]) == 4 and [p[-1] for p in piles(n)[1:5]] == [68] * 4
+lay(n, p1=r(1), p2=r(1, 1), p3=r(1, 2), p4=r(1, 3) + r(2), p5=[7] * 47); n.stroke(n.center(4, 1)); assert state(n)[sym('over')]
+n.run(1000); n.click('OK', n.slips[0]); assert n.v('gStats')[sym('acesup')][sym('best')] == 4
+install(n, 'NewtSolScorpion'); pick(n, 'Scorpion')
+lay(n, p0=[4, 5, 6], p5=r(9, 3), p6=[1] + r(8, 3) + r(2), p7=r(8, 1), p8=down(1, 12, 0), p9=r(1, 1), p10=r(13))
+assert ok(6, 1, 5) and not ok(7, 0, 5) and not ok(6, 0, 5); call(n, 'MoveCards', 6, 1, 5); assert piles(n)[5] == r(9, 3) + r(8, 3) + r(2) and piles(n)[6] == [65]
+call(n, 'MoveCards', 9, 0, 8); assert len(piles(n)[1]) == 13 and piles(n)[8] == [] and ok(10, 0, 8) and not ok(7, 0, 8)
+call(n, 'Tapped', F(p=0, i=0)); assert piles(n)[0] == [] and [piles(n)[p][-1] for p in (5, 6, 7)] == [70, 69, 68]
+lay(n, **{'p%d' % i: down(i, 12, -1) for i in range(1, 4)}, p5=down(0, 12, 0), p6=r(1)); call(n, 'MoveCards', 6, 0, 5); assert state(n)[sym('over')]
+n.run(1000); n.click('OK', n.slips[0])
+install(n)
+for g, o, a in (('FreeCell', 'Baker', 8), ('Yukon', 'Russian', 0)):             # the same-suit variants
+    pick(n, g); new(n, 'New: ' + g); e = {'p%d' % a: r(6), 'p%d' % (a + 1): r(5, 1), 'p%d' % (a + 2): r(5)}
+    lay(n, **e); assert ok(a + 1, 0, a) and not ok(a + 2, 0, a)
+    new(n, 'New: ' + o); lay(n, **e); assert ok(a + 2, 0, a) and not ok(a + 1, 0, a)
+b = call(n, 'Layout')[sym('btns')]; assert all(y[sym('left')] - x[sym('right')] >= 7 for x, y in zip(b, b[1:])) and b[5][sym('right')] <= 293 and b[0][sym('left')] >= 28
 pick(n, 'Klondike'); print('rules right')
 
 # saving, coming back, and game packages coming and going
@@ -200,7 +234,7 @@ print('saving and packages right')
 # the windows
 n = Newton(); info = next(k for k in n.base[sym('kids')] if n.ip.lookup(k, sym('DoInfoHelp'), False)[1])
 n.ip.send(info, 'DoInfoHelp', []); n.click('Next', n.slips[0]); n.click('OK', n.slips[0]); assert not n.slips
-install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
+install_all(n)
 squash = lambda t: ' '.join(t.split())
 for g in GAMES:                                                          # each game's own rules, all of them
     pick(n, g); n.click('Rules'); s = n.slips[0]; full = ''; pages = 0
@@ -212,7 +246,7 @@ for g in GAMES:                                                          # each 
     assert squash(full) == squash(n.v('gGame')[P][sym('help')]), g
     print(' ', g, pages, 'page(s) of rules')
 n.ip.send(info, 'DoInfoAbout', []); n.click('OK', n.slips[0]); assert not n.slips
-n.click('Games')
+n = Newton(); install(n); n.click('Games')
 try: n.kid(n.slips[0], 'More')
 except AssertionError: pass
 else: raise AssertionError('More shows with one page of games')
@@ -220,12 +254,12 @@ n.click('Cancel', n.slips[0])
 # with nine more games there is a second page
 reg = n.globals.setdefault(sym('NewtSolGames:fstltna'), F())
 for i in range(9): reg[sym('extra%d' % i)] = Frame({**n.ip.get(n.v('gGame'), P), sym('id'): sym('extra%d' % i), sym('name'): 'Extra %d' % i})
-n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][sym('name')] == 'Extra 2', n.v('gGame')[P][sym('name')]
+n.click('Games'); n.click('More', n.slips[0]); n.row(1); assert n.v('gGame')[P][sym('name')] == 'Extra 4', n.v('gGame')[P][sym('name')]
 
 if SHOTS:
     os.makedirs(SHOTS, exist_ok=True)
     for size, tag in (((320, 434), ''), ((434, 320), '-wide')):
-        n = Newton(*size, seed=11); install(n); install(n, 'NewtSolSpider'); install(n, 'NewtSolPyramid')
+        n = Newton(*size, seed=11); install_all(n)
         for g in GAMES:
             pick(n, g); r = random.Random(4)
             for _ in range(14):

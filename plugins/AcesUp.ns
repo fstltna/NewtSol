@@ -1,0 +1,88 @@
+// =====================================================================
+//  Aces Up  -  a game package for NewtSol 1.4 or later
+//  A quick one: four columns and a pile of discards.  See PLUGINS.md.
+//  (C) 2026 Marisa Giancarla, info@newtoncity.org, https://newtoncity.org
+// =====================================================================
+
+DefConst('kGame, {
+    id: 'acesup,
+    api: 4,
+    name: "Aces Up",
+    version: "1.0",
+    cols: 6,
+    best: 'low,
+    help: "Get rid of everything but the four aces.\n\nOnly the last card of each column can be used. When two of them have the same suit, the lower one can go: tap it to discard it. Aces are the highest.\n\nAny last card may go to an empty column. That is how you get at the cards below it.\n\nTap the stock to deal a card onto every column. You go through it only once.\n\nYour result is the number of cards left, in the columns and the stock. Four is a win.",
+
+    // 0 the stock, 1-4 the columns, 5 the discards
+    Piles: func()
+    begin
+        local p := [{kind: 'stock, x: 0, y: 0, deal: 'rest, up: 0}];
+        for i := 1 to 4 do
+            AddArraySlot(p, {kind: 'column, x: i * 2, y: 0, fan: 'down, deal: 1, empty: 'any, pick: 'top});
+        AddArraySlot(p, {kind: 'discard, x: 10, y: 0, empty: 'any});
+        return p;
+    end,
+
+    // 2 to 14, with the ace on top
+    High: func(c)
+    begin
+        if table:Rank(c) = 1 then return 14;
+        return table:Rank(c);
+    end,
+
+    // is a higher card of its suit at the end of another column?
+    Beaten: func(p)
+    begin
+        local c := table:Card(p, table:Size(p) - 1);
+        local n, t;
+        for q := 1 to 4 do
+        begin
+            n := table:Size(q);
+            if q <> p and n > 0 then
+            begin
+                t := table:Card(q, n - 1);
+                if table:Suit(t) = table:Suit(c) and :High(t) > :High(c) then return true;
+            end;
+        end;
+        return nil;
+    end,
+
+    CanDrop: func(from, i, dest)
+    begin
+        if dest = 5 then return i = table:Size(from) - 1 and :Beaten(from);
+        return :Allowed(from, i, dest);
+    end,
+    TapPlays: func(p, i) :Beaten(p),
+
+    StockTap: func()
+        for p := 1 to 4 do if table:Size(0) > 0 then table:Move(0, p, 1, true),
+
+    Won: func() table:Size(5) = 48,
+    Result: func() 52 - table:Size(5),
+    ScoreText: func() :Result() && "left," && table:Size(0) && "in stock",
+
+    // Filling an empty column is better than dealing.  Best is a card with one
+    // below it that matches a suit in sight, as that lets one of them go; then
+    // an ace, as nothing else ever gets it out of the way.
+    Worth: func(from, i, dest, worth)
+    begin
+        local good := 30 + :High(table:Card(from, i));
+        local n, suit;
+        if dest = 5 then return 90;
+        if i = 0 then return good;
+        suit := table:Suit(table:Card(from, i - 1));
+        if table:Suit(table:Card(from, i)) = suit then return good + 20;
+        for q := 1 to 4 do
+        begin
+            n := table:Size(q);
+            if q <> from and n > 0 then
+                if table:Suit(table:Card(q, n - 1)) = suit then return good + 20;
+        end;
+        return good;
+    end,
+    Tell: func(from, i, dest)
+    begin
+        if dest = 5 then return "Discard the" && table:CardName(table:Card(from, i)) & ".";
+        return nil;
+    end
+});

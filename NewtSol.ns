@@ -16,12 +16,12 @@
 // =====================================================================
 
 // Version shown in About. Bumped with every change; see CHANGELOG.md.
-DefConst('kSlVersion, "1.3");
+DefConst('kSlVersion, "1.4");
 
 // The newest kind of game frame this version understands.  2 added Cards,
 // NoDeal, Worth and the pile slot run; 3 added Allowed, TapPlays, Tell and
-// the build 'thirteen.
-DefConst('kSlApi, 3);
+// the build 'thirteen; 4 made 'discard work for the last card of a column.
+DefConst('kSlApi, 4);
 
 // The global variable where installed game packages put their games.
 DefConst('kSlRegistry, '|NewtSolGames:fstltna|);
@@ -637,14 +637,17 @@ DefConst('kSlFreeCell, {
     id: 'freecell,
     api: 1,
     name: "FreeCell",
-    version: "1.0",
+    version: "1.1",
     cols: 8,
-    help: "Bring all cards to the four piles at the top right, each suit from ace to king. Nearly every deal can be won.\n\nIn the columns, build down in alternating colors. Any card may go to an empty column.\n\nEach of the four cells at the top left holds one card.\n\nA run moves as one when there are enough empty cells and columns to have moved its cards one at a time.",
+    options: ["FreeCell", "Baker's Game (same suit)"],
+    help: "Bring all cards to the four piles at the top right, each suit from ace to king. Nearly every deal of FreeCell can be won.\n\nIn the columns, build down in alternating colors. Any card may go to an empty column.\n\nEach of the four cells at the top left holds one card.\n\nA run moves as one when there are enough empty cells and columns to have moved its cards one at a time.\n\nBaker's Game is the same, but the columns are built down in the same suit. It is much harder.",
 
     Piles: func()
     begin
         local p := [];
         local n;
+        local build := 'alt;
+        if opt = 1 then build := 'suit;
         for i := 0 to 3 do
             AddArraySlot(p, {kind: 'cell, x: i * 2, y: 0, max: 1, empty: 'any, pick: 'top});
         for i := 0 to 3 do
@@ -654,7 +657,7 @@ DefConst('kSlFreeCell, {
             n := 6;
             if i < 4 then n := 7;
             AddArraySlot(p, {kind: 'column, x: i * 2, y: 4, fan: 'down, deal: n,
-                             build: 'alt, empty: 'any, pick: 'run});
+                             build: build, empty: 'any, pick: 'run});
         end;
         return p;
     end,
@@ -850,13 +853,14 @@ DefConst('kSlBase, {
         local h := vb.bottom - vb.top;
         local btnTop := h - 23;
         local btns := Array(6, nil);
-        // the words take 170, the gaps 4 each; the rest is shared out
-        local more := Min((w - 56 - 170 - 20) div 6, 24);
-        local left := (w - 170 - 20 - more * 6) div 2 + 1;
+        // the words take 170, the gaps 7 each (the Newton draws a
+        // button's frame outside its bounds); the rest is shared out
+        local more := Min((w - 56 - 170 - 35) div 6, 24);
+        local left := (w - 170 - 35 - more * 6) div 2 + 1;
         for i := 0 to 5 do
         begin
             btns[i] := RelBounds(left, btnTop + 1, kSlBtnWidths[i] + more, 14);
-            left := left + kSlBtnWidths[i] + more + 4;
+            left := left + kSlBtnWidths[i] + more + 7;
         end;
         return {btnTop: btnTop, btns: btns,
                 status: RelBounds(4, 4, w - 8, 15),
@@ -1384,6 +1388,7 @@ DefConst('kSlBase, {
             return 90;
         end;
         if b.kind = 'waste then return 50 + :Size(from);
+        if b.kind = 'discard then return 90;
         if b.kind = 'cell then
         begin
             if a.kind = 'cell then return 0;

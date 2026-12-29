@@ -189,14 +189,17 @@ DefConst('kSlFreeCell, {
     id: 'freecell,
     api: 1,
     name: "FreeCell",
-    version: "1.0",
+    version: "1.1",
     cols: 8,
-    help: "Bring all cards to the four piles at the top right, each suit from ace to king. Nearly every deal can be won.\n\nIn the columns, build down in alternating colors. Any card may go to an empty column.\n\nEach of the four cells at the top left holds one card.\n\nA run moves as one when there are enough empty cells and columns to have moved its cards one at a time.",
+    options: ["FreeCell", "Baker's Game (same suit)"],
+    help: "Bring all cards to the four piles at the top right, each suit from ace to king. Nearly every deal of FreeCell can be won.\n\nIn the columns, build down in alternating colors. Any card may go to an empty column.\n\nEach of the four cells at the top left holds one card.\n\nA run moves as one when there are enough empty cells and columns to have moved its cards one at a time.\n\nBaker's Game is the same, but the columns are built down in the same suit. It is much harder.",
 
     Piles: func()
     begin
         local p := [];
         local n;
+        local build := 'alt;
+        if opt = 1 then build := 'suit;
         for i := 0 to 3 do
             AddArraySlot(p, {kind: 'cell, x: i * 2, y: 0, max: 1, empty: 'any, pick: 'top});
         for i := 0 to 3 do
@@ -206,7 +209,7 @@ DefConst('kSlFreeCell, {
             n := 6;
             if i < 4 then n := 7;
             AddArraySlot(p, {kind: 'column, x: i * 2, y: 4, fan: 'down, deal: n,
-                             build: 'alt, empty: 'any, pick: 'run});
+                             build: build, empty: 'any, pick: 'run});
         end;
         return p;
     end,

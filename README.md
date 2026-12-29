@@ -1,14 +1,14 @@
 # NewtSol
 
-Version 1.3. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Version 1.4. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
-Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages. Spider, Pyramid and Yukon are included.
+Solitaire for the MessagePad 2000/2100 (Newton OS 2.1), with room for more games. Klondike, FreeCell, Golf and TriPeaks are built in. Others can be added by installing game packages. Aces Up, Pyramid, Scorpion, Spider and Yukon are included. FreeCell can also be played as Baker's Game, and Yukon as Russian Solitaire: choose them under **New**.
 
 ![From the test simulator](screenshots.png)
 
 ## Installing
 
-Install `NewtSol.pkg` in Einstein or on the 2100. It appears in Extras as **NewtSol**. For the others, also install `NewtSolSpider.pkg`, `NewtSolPyramid.pkg` or `NewtSolYukon.pkg` from `games/`, before or after. Spider needs NewtSol 1.1 or later and Pyramid 1.2; an older one doesn't list them. A game package has no icon of its own to open; its game appears under **Games**.
+Install `NewtSol.pkg` in Einstein or on the 2100. It appears in Extras as **NewtSol**. For the others, also install their packages from `games/`, before or after. Use the NewtSol of the same release: an older one leaves out games that are too new for it. A game package has no icon of its own to open; its game appears under **Games**.
 
 ## Playing
 
@@ -74,9 +74,9 @@ This builds the application and everything in `plugins/`.
 
 `python3 tests/test_game.py` (Python 3 with Pillow) runs in a simulated Newton; with `-p` it runs the compiled packages. A robot plays every game by dragging and tapping, checking after moves that no card is lost, that the picture is right, and that Undo leads back to the first deal. It also adds and removes a game package while the program is open.
 
-In Einstein, installing and opening NewtSol works, and so does installing Yukon, removing it while it's on the table (Klondike takes its place) and putting it back (the game goes on where it was). Spider has been played there from start to finish, and Pyramid works too.
+In Einstein, installing and opening NewtSol works, and so does installing Yukon, removing it while it's on the table (Klondike takes its place) and putting it back (the game goes on where it was). Spider has been played there from start to finish, and Pyramid works too. Version 1.3 has also been run in newton-re and in PDA Notes.
 
-**Not tested yet:** whole games of the others in Einstein, a real Newton (including how fast it is there), and building in NTK.
+**Not tested yet:** Aces Up, Scorpion, Baker's Game and Russian Solitaire outside the simulator, a real Newton (including how fast it is there), and building in NTK.
 
 ## License
 

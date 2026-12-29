@@ -88,13 +88,14 @@ DefConst('kSlBase, {
         local h := vb.bottom - vb.top;
         local btnTop := h - 23;
         local btns := Array(6, nil);
-        // the words take 170, the gaps 4 each; the rest is shared out
-        local more := Min((w - 56 - 170 - 20) div 6, 24);
-        local left := (w - 170 - 20 - more * 6) div 2 + 1;
+        // the words take 170, the gaps 7 each (the Newton draws a
+        // button's frame outside its bounds); the rest is shared out
+        local more := Min((w - 56 - 170 - 35) div 6, 24);
+        local left := (w - 170 - 35 - more * 6) div 2 + 1;
         for i := 0 to 5 do
         begin
             btns[i] := RelBounds(left, btnTop + 1, kSlBtnWidths[i] + more, 14);
-            left := left + kSlBtnWidths[i] + more + 4;
+            left := left + kSlBtnWidths[i] + more + 7;
         end;
         return {btnTop: btnTop, btns: btns,
                 status: RelBounds(4, 4, w - 8, 15),
@@ -622,6 +623,7 @@ DefConst('kSlBase, {
             return 90;
         end;
         if b.kind = 'waste then return 50 + :Size(from);
+        if b.kind = 'discard then return 90;
         if b.kind = 'cell then
         begin
             if a.kind = 'cell then return 0;

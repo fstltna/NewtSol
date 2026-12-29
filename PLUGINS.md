@@ -13,7 +13,7 @@ The four built-in games in `src/games.ns` are made exactly the same way, so they
 | Slot | Meaning |
 |---|---|
 | `id` | A symbol no other game uses, such as `'yukon`. Saved games go by it |
-| `api` | `1`, or the highest number in brackets below that it uses. NewtSol 1.1 knows (2) and 1.2 knows (3); older ones leave the game out |
+| `api` | `1`, or the highest number in brackets below that it uses. NewtSol 1.1 knows (2), 1.2 knows (3) and 1.4 knows (4); older ones leave the game out |
 | `name`, `version` | Texts |
 | `help` | The rules, shown by the **Rules** button. Put an empty line (`\n\n`) between paragraphs; long rules are split into pages there, so keep a paragraph under about 10 lines |
 | `cols` | How many cards fit side by side; sets the size of the cards |
@@ -29,7 +29,7 @@ Piles are numbered from 0 in the order of the list, and dealt in that order. Lat
 
 | Slot | Meaning |
 |---|---|
-| `kind` | `'column`, `'foundation`, `'cell`, `'stock`, `'waste`, `'peak` or `'discard` (cards out of the game) |
+| `kind` | `'column`, `'foundation`, `'cell`, `'stock`, `'waste`, `'peak` or `'discard` (cards out of the game; (4) if they come from a `'column`) |
 | `x` | Place, in half cards: 0, 2, 4 are side by side |
 | `y` | Place, in quarter cards: 4 is one card lower |
 | `fan` | `'down` shows all cards, `'right` the last three; without it only the top one shows |

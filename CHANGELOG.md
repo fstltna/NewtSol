@@ -1,5 +1,12 @@
 # Changes
 
+## 1.4
+
+- New game packages: Aces Up and Scorpion
+- FreeCell can be played as Baker's Game, building in the same suit
+- Yukon (a new package, 1.1) can be played as Russian Solitaire, building in the same suit
+- The buttons at the bottom no longer touch
+
 ## 1.3
 
 - New Rules button: how to play the game on the table. It works with every game package, old ones too
